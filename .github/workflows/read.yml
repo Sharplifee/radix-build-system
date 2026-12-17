@@ -1,0 +1,17 @@
+name: Read businesses
+on:
+  workflow_dispatch:
+    inputs:
+      lead_ids:
+        description: Lead ids, separated by spaces
+        required: true
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q playwright && python3 -m playwright install --with-deps chromium >/dev/null
+      - name: Read each business
+        env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEADS: '${{ inputs.lead_ids }}' }
+        run: python3 runner/read_site.py $LEADS
