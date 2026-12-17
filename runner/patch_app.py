@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Apply one patch to the live Radix app and publish it. Usage: patch_app.py app/patches/<file>.py
+"""Apply one patch to the live Radix app and publish it. Usage: patch_app.py app/patches/<file>.py [source project] [target projects...]
 Pulls the live page in a real browser (so it always builds on what is live), applies the patch, deploys it to
 radix-mockup and radix-review (radix-desk mirrors them), checks the live result, then saves it as the staged copy.
 Needs VERCEL_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_KEY."""
 import os,sys,json,base64,time,subprocess,hashlib,urllib.request,urllib.error
 from playwright.sync_api import sync_playwright
-patch=sys.argv[1];LIVE='https://radix-mockup.vercel.app/';T='teamId=team_q46WuBLlBmUi7goBwmqTPZpI'
+patch=sys.argv[1];SRC=(sys.argv[2:3] or ['radix-mockup'])[0];TARGETS=sys.argv[3:] or ['radix-mockup','radix-review'];LIVE=f'https://{SRC}.vercel.app/';T='teamId=team_q46WuBLlBmUi7goBwmqTPZpI'
 VH={'Authorization':'Bearer '+os.environ['VERCEL_TOKEN'],'Content-Type':'application/json'}
 U=os.environ['SUPABASE_URL'].rstrip('/');K=os.environ['SUPABASE_SERVICE_KEY'];SH={'apikey':K,'Authorization':'Bearer '+K}
 def pull(pw,url):
@@ -24,9 +24,9 @@ with sync_playwright() as pw:
     r=subprocess.run([sys.executable,patch,'/tmp/in.html','/tmp/out.html'],capture_output=True,text=True);print(r.stdout.strip(),r.stderr.strip()[-400:])
     if r.returncode:sys.exit('patch did not apply; nothing was published')
     out=open('/tmp/out.html',encoding='utf-8').read();stamp=time.strftime('%Y%m%d-%H%M',time.gmtime())
-    print('backup of live saved',store(f'radix-live.backup-{stamp}utc.html',live.encode()))
+    print('backup of live saved',store(f'{SRC}-live.backup-{stamp}utc.html',live.encode()))
     ids=[]
-    for name in ('radix-mockup','radix-review'):
+    for name in TARGETS:
         d=vercel(f'/v13/deployments?{T}&skipAutoDetectionConfirmation=1','POST',{'name':name,'target':'production','projectSettings':{'framework':None},'files':[{'file':'index.html','data':base64.b64encode(out.encode()).decode(),'encoding':'base64'}]})
         if d.get('_err'):sys.exit(f'deploy {name} failed: {d}')
         ids.append((name,d['id']))
@@ -39,5 +39,5 @@ with sync_playwright() as pw:
         if s.get('readyState')!='READY':sys.exit(name+' did not go live')
     time.sleep(6);now=pull(pw,LIVE);ok=hashlib.md5(now.encode()).hexdigest()==hashlib.md5(out.encode()).hexdigest()
     print('live matches the patched page:',ok,len(now))
-    print('staged copy saved',store('radix-review.html',out.encode()))
+    if SRC=='radix-mockup':print('staged copy saved',store('radix-review.html',out.encode()))
     sys.exit(0 if ok else 1)
