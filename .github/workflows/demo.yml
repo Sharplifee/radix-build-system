@@ -1,0 +1,16 @@
+name: Build demo site
+on:
+  push:
+    branches: [main]
+    paths: ['template/**', 'tracker/**', 'runner/publish.py', '.github/workflows/demo.yml']
+  workflow_dispatch:
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the demo page from the template
+        run: python3 template/make_site.py template/demo-fact.json demo.html
+      - name: Publish it
+        env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}' }
+        run: python3 runner/publish.py demo-sample-bakery-a demo.html

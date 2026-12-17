@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Radix build map</title>
+<style>
+:root{--bg:#0b0d12;--card:#14171f;--line:#2a2f3b;--tx:#eef1f6;--mut:#9aa3b2;--pb:#3a2f12;--pl:#b9892a;--pt:#f3cf7a;--bb:#1c202a;--bl:#3a4150;--bt:#e6e9ef;--yb:#12264a;--yl:#3d7bff;--yt:#afc6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:28px 16px 60px}
+h1{font-size:26px;font-weight:600;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 18px}
+.lg{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:var(--mut);margin-bottom:12px;align-items:center}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:860px){.grid{grid-template-columns:1fr 300px;align-items:start}.dp{position:sticky;top:16px}}
+.dp{padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--card);min-height:150px}
+.dp b{font-size:17px;font-weight:600}.dp .m{color:var(--mut);font-size:14px}.dp .d{margin:6px 0 10px}.pill{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;margin-left:6px;vertical-align:2px;border:1px solid}
+svg{display:block;width:100%}.nd{cursor:pointer;outline:none}.nd text{font-size:12.5px;pointer-events:none;font-weight:500}.nd:focus-visible rect{stroke-width:2}
+.sec{fill:var(--mut);font-size:12.5px;letter-spacing:.04em}.ed{fill:none;stroke:#6b7486;stroke-width:1;opacity:.35}
+</style></head><body><div class="wrap">
+<h1>Radix build map</h1><p class="sub">The 27 jobs for the automatic redesign system. Tap a job to see what it needs first and what it unlocks.</p>
+<div class="lg"><span><i class="sw" style="background:var(--pb);border-color:var(--pl)"></i>Partly there</span><span><i class="sw" style="background:var(--bb);border-color:var(--bl)"></i>To build</span><span><i class="sw" style="background:var(--yb);border-color:var(--yl)"></i>Needs Connor</span><span>Solid line: needs first</span><span>Dashed line: unlocks</span></div>
+<div class="grid"><div id="box"><svg id="g" role="img" aria-label="Network of 27 build jobs and how they depend on each other"></svg></div>
+<div class="dp" id="dp"></div></div>
+</div>
+<script>
+(function(){
+var S=['Connect the app','Read the business','Set the design standard','Build and check','Deliver','Run it every day','Track every build'];
+var J=[
+[1,'Shared record hookup',0,'p',[],'The app saves to one shared place, so every device shows the same queue.'],
+[2,'Queue starts a build',0,'b',[1,19],'Pressing Queue also starts the build job. No questions asked.'],
+[3,'Profile screenshot',0,'p',[1],'The saved picture of their current site fills the empty banner.'],
+[4,'Building / Ready labels',0,'b',[1,2],'Pipeline cards show where each build is.'],
+[5,'Site reader',1,'p',[19],'Opens their site or social page and copies text, photos, logo, hours and services.'],
+[6,'Tool detector',1,'p',[5],'Finds their booking, payment and form tools so they keep working.'],
+[7,'Fact sheet',1,'b',[5,6],'One sheet per business with everything the new site must carry.'],
+[8,'Ten reference sites',2,'y',[],'The ten approved sites. They set the look every build aims for.'],
+[9,'Style library',2,'b',[8],'The ten sites turned into concrete design rules.'],
+[10,'Starting template',2,'p',[],'The base every site starts from, with the light and dark switch built in.'],
+[11,'Site builder',3,'b',[7,9,10],'Writes two full versions of the site from the fact sheet and style rules.'],
+[12,'Checker',3,'b',[11,7,9],'Inspects every build and rebuilds anything that fails.'],
+[13,'Ten-business test',3,'y',[12],'Ten real businesses built end to end, judged by Connor.'],
+[14,'Publisher',4,'p',[12],'Puts each version live on its own link.'],
+[15,'Old beside new',4,'b',[14,3],'Their current site next to both new versions.'],
+[16,'App bell',4,'p',[14,1],'Lights up when a build is ready.'],
+[17,'Lock-screen alert',4,'b',[16],'A notification on the phone. Needs a phone app update.'],
+[18,'Pick one and send',4,'p',[15],'A person chooses a version and sends it. Nothing sends by itself.'],
+[19,'Build runner',5,'p',[],'Runs the jobs, many at once, with no device involved.'],
+[20,'Step log',5,'p',[1],'Every step of every build is recorded.'],
+[21,'Open to 30 a day',5,'b',[13,14,2],'Turned on once the test passes.'],
+[22,'Tracker in the template',6,'p',[10],'One script inside every site records opens, time, device, scrolling and taps. Never what is typed.'],
+[23,'Tagged send links',6,'p',[22,18],'Each person sent a site gets their own link, so opens can be told apart.'],
+[24,'Live data feed',6,'p',[22],'Every tracked event goes straight into shared storage.'],
+[25,'Heat maps',6,'b',[24],'Hot and dead areas drawn over each page.'],
+[26,'Being viewed now alert',6,'b',[24,16],'Tells you the moment someone opens their site.'],
+[27,'Feed results back',6,'b',[25,9],'What works reshapes the style library.']
+];
+var ST={p:['Partly there','--pb','--pl','--pt'],b:['To build','--bb','--bl','--bt'],y:['Needs Connor','--yb','--yl','--yt']};
+var NS='http://www.w3.org/2000/svg',g=document.getElementById('g'),dp=document.getElementById('dp'),box=document.getElementById('box');
+var byId={};J.forEach(function(j){byId[j[0]]=j});
+var cur=null,edges=[],nodes={};
+function el(n,a,t){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e}
+function idle(){dp.innerHTML='<span class="m">Tap any job to see what it needs first and what it unlocks. Tap it again to clear.<br><br>Good ones to start with: Shared record hookup, Ten reference sites, Checker.</span>'}
+function build(){
+ while(g.firstChild)g.removeChild(g.firstChild);edges=[];nodes={};
+ var W=Math.max(320,box.clientWidth),NW=176,GAP=12,cols=Math.max(2,Math.min(4,Math.floor((W+GAP)/(NW+GAP))));
+ NW=Math.floor((W-GAP*(cols-1))/cols);
+ var pos={},y=4,eg=el('g',{}),ng=el('g',{});g.appendChild(eg);
+ S.forEach(function(s,si){g.appendChild(el('text',{x:0,y:y+14,class:'sec'},(si+1)+'. '+s.toUpperCase()));y+=26;
+  var js=J.filter(function(j){return j[2]===si});
+  js.forEach(function(j,i){var x=(i%cols)*(NW+GAP),yy=y+Math.floor(i/cols)*48;pos[j[0]]={x:x,y:yy,cx:x+NW/2,cy:yy+19}});
+  y+=Math.ceil(js.length/cols)*48+12});
+ g.setAttribute('viewBox','0 0 '+W+' '+(y+4));g.style.height=(y+4)+'px';
+ J.forEach(function(j){j[4].forEach(function(n){var a=pos[n],b=pos[j[0]],my=(a.cy+b.cy)/2;var p=el('path',{class:'ed',d:'M'+a.cx+' '+a.cy+' C'+a.cx+' '+my+','+b.cx+' '+my+','+b.cx+' '+b.cy});eg.appendChild(p);edges.push({from:n,to:j[0],p:p})})});
+ J.forEach(function(j){var p=pos[j[0]],s=ST[j[3]];var q=el('g',{class:'nd',tabindex:0,role:'button','aria-label':j[1]+', '+s[0]});
+  q.appendChild(el('rect',{x:p.x,y:p.y,width:NW,height:38,rx:9,style:'fill:var('+s[1]+');stroke:var('+s[2]+');stroke-width:1'}));
+  q.appendChild(el('text',{x:p.cx,y:p.cy,'text-anchor':'middle','dominant-baseline':'central',style:'fill:var('+s[3]+')'},j[1]));
+  q.addEventListener('click',function(){pick(j[0])});q.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(j[0])}});
+  ng.appendChild(q);nodes[j[0]]=q});
+ g.appendChild(ng);var c=cur;cur=null;if(c)pick(c);else idle();
+}
+function names(a){return a.length?a.map(function(i){return byId[i][1]}).join(', '):'Nothing'}
+function pick(id){
+ if(cur===id){cur=null;edges.forEach(function(e){e.p.setAttribute('style','')});for(var k in nodes)nodes[k].style.opacity=1;idle();return}
+ cur=id;var j=byId[id],needs=j[4],un=J.filter(function(x){return x[4].indexOf(id)>-1}).map(function(x){return x[0]}),s=ST[j[3]];
+ for(var k in nodes){var n=+k;nodes[k].style.opacity=(n===id||needs.indexOf(n)>-1||un.indexOf(n)>-1)?1:.2}
+ edges.forEach(function(e){if(e.to===id)e.p.setAttribute('style','stroke:#fff;opacity:1;stroke-width:1.6');else if(e.from===id)e.p.setAttribute('style','stroke:#fff;opacity:1;stroke-width:1.6;stroke-dasharray:5 4');else e.p.setAttribute('style','opacity:.06')});
+ dp.innerHTML='<b></b><span class="pill"></span><div class="d"></div><div class="m a"></div><div class="m u" style="margin-top:6px"></div>';
+ dp.querySelector('b').textContent=j[1];var pl=dp.querySelector('.pill');pl.textContent=s[0];pl.setAttribute('style','background:var('+s[1]+');border-color:var('+s[2]+');color:var('+s[3]+')');
+ dp.querySelector('.d').textContent=j[5];dp.querySelector('.a').textContent='Needs first: '+names(needs);dp.querySelector('.u').textContent='Unlocks: '+names(un);
+}
+var t;window.addEventListener('resize',function(){clearTimeout(t);t=setTimeout(build,150)});build();
+})();
+</script></body></html>
