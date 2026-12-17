@@ -1,0 +1,17 @@
+name: Patch the Radix app
+on:
+  workflow_dispatch:
+    inputs:
+      patch:
+        description: Patch file under app/patches
+        required: true
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q playwright && python3 -m playwright install --with-deps chromium >/dev/null
+      - name: Pull live, patch, publish, verify
+        env: { VERCEL_TOKEN: '${{ secrets.VERCEL_TOKEN }}', SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', PATCH: '${{ inputs.patch }}' }
+        run: python3 runner/patch_app.py "app/patches/$PATCH"
