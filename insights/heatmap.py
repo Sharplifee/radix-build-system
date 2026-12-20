@@ -91,6 +91,8 @@ def main(ids):
             try:
                 png, st = draw(site, kind, rows)
                 if png: C.upload('radix-reads', f'heatmaps/{site}-{kind}.png', png, 'image/png')
+                if png and os.environ.get('HEATMAP_COPY'):
+                    os.makedirs(os.environ['HEATMAP_COPY'], exist_ok=True); open(os.path.join(os.environ['HEATMAP_COPY'], f'{site}-{kind}.png'), 'wb').write(png)
                 st['seconds'] = round(time.time() - t, 1); res[site][kind] = st
             except Exception as e:
                 res[site][kind] = {'error': str(e)[:200]}

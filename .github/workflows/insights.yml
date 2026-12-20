@@ -28,7 +28,12 @@ jobs:
         run: python3 insights/refresh_tracker.py ${{ inputs.args }}
       - name: Heat maps
         if: github.event_name == 'schedule' || inputs.action == 'heatmap' || inputs.action == ''
+        env: { HEATMAP_COPY: '${{ github.event_name == ''workflow_dispatch'' && ''/tmp/heatmaps'' || '''' }}' }
         run: python3 insights/heatmap.py ${{ inputs.args }}
+      - name: Keep a copy of hand-run heat maps for 1 day
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'heatmap'
+        uses: actions/upload-artifact@v4
+        with: { name: heatmaps, path: /tmp/heatmaps, retention-days: 1, if-no-files-found: ignore }
       - name: Make a link
         if: inputs.action == 'link'
         run: eval python3 insights/make_link.py ${{ inputs.args }}
