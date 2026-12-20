@@ -6,7 +6,7 @@
 //   queue_build { lead_id, at? }                adds a 'queued' row to radix_build_jobs (one open job per lead)
 //   builds      { lead_ids:[...] } | { recent:true }   build status and both links
 //   lead_media  { lead_id }                     short-lived links to saved screenshots, plus the record's social links
-//   visits      { site? | lead_id? | now:true } passes through to job 7's radix-insights (calm "not connected" if absent)
+//   visits      { site? | lead_id? | now:true | alerts:true } passes through to job 7's radix-insights (calm "not connected" if absent)
 //   log         { events:[{kind,lead_id?,detail?,at?}] }  the app's own event log, into radix_events
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
@@ -233,9 +233,10 @@ Deno.serve(async (req) => {
       case "visits": {
         const q: any = {};
         if (a.now) q.now = true;
+        if (a.alerts) { q.alerts = true; q.limit = Math.min(Number(a.limit) || 40, 100); }
         if (typeof a.site === "string" && ID.test(a.site)) q.site = a.site;
         if (typeof a.lead_id === "string" && ID.test(a.lead_id)) q.lead_id = a.lead_id;
-        if (!Object.keys(q).length) return J({ error: "say site, lead_id or now" }, 400);
+        if (!Object.keys(q).length) return J({ error: "say site, lead_id, now or alerts" }, 400);
         return J({ ok: true, ...(await insightsCall(q)) });
       }
       case "log": {
