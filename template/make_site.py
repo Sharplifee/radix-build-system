@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Radix starting template v0 (Dec 17 2026): fact sheet JSON -> one self-contained page.
-Guarantees on every site: light/dark switch, phone layout, the Radix tracker inlined, a visible notice.
+Guarantees on every site: light/dark switch, phone layout, the Radix tracker inlined. No notice or banner of any kind (Connor's decision, Dec 20 2026).
 The look here is a neutral frame; the style library (from the ten reference sites) will replace the styling.
 Usage: make_site.py fact.json out.html"""
 import json,sys,html,os
@@ -42,7 +42,7 @@ table{{border-collapse:collapse;width:100%}}th,td{{text-align:left;padding:9px 0
 <section id="services" data-sec="services"><div class="w"><h2>What we do</h2><div class="grid">{svc}</div></div></section>
 <section id="about" data-sec="about"><div class="w"><h2>About</h2><p style="max-width:720px">{e(F.get("about"))}</p></div></section>
 <section id="contact" data-sec="contact"><div class="w two"><div><h2>Hours</h2><table>{hrs}</table></div><div><h2>Find us</h2><p>{e(F.get("address"))}<br><a data-track="phone" href="tel:{e(tel)}">{e(F.get("phone"))}</a><br><a data-track="email" href="mailto:{e(F.get("email"))}">{e(F.get("email"))}</a></p><p class="links">{links}</p></div></div></section>
-<footer data-sec="footer"><div class="w"><div>{e(F["name"])}</div><div data-rx-notice>This preview measures how the page is used (views, scrolling and taps) to improve the design. Nothing typed is recorded.</div><div>Site preview by Williams &amp; Co&trade;</div></div></footer>
+<footer data-sec="footer"><div class="w"><div>{e(F["name"])}</div><div>Site preview by Williams &amp; Co&trade;</div></div></footer>
 <script>document.getElementById('rxTheme').addEventListener('click',function(){{var d=document.documentElement,c=d.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'),n=c==='dark'?'light':'dark';d.setAttribute('data-theme',n);try{{localStorage.setItem('rx_theme',n)}}catch(e){{}}}});</script>
 <script data-site="{e(F["site_id"])}">{tracker}</script>
 </body></html>'''

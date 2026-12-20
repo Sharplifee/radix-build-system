@@ -103,7 +103,4 @@
   w.addEventListener('pagehide', function () { if (pts.length) ev('move', { pts: pts.splice(0, pts.length) }); beat('leave'); flush(true); });
   setInterval(function () { if (visible) { if (pts.length) ev('move', { pts: pts.splice(0, pts.length) }); beat('beat'); } flush(); }, 10000);
   setTimeout(function () { flush(); }, 1200);
-  /* visible notice if the page does not carry its own */
-  function notice() { if (d.querySelector('[data-rx-notice]') || !d.body) return; var n = d.createElement('div'); n.setAttribute('data-rx-notice', ''); n.style.cssText = 'font:12px/1.4 system-ui,sans-serif;opacity:.7;text-align:center;padding:10px 12px'; n.textContent = 'This preview measures how the page is used (views, scrolling and taps) to improve the design. Nothing typed is recorded.'; d.body.appendChild(n); }
-  if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', notice); else notice();
 })();
