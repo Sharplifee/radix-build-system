@@ -3,15 +3,32 @@ on:
   workflow_dispatch:
     inputs:
       lead_ids:
-        description: Lead ids, separated by spaces
-        required: true
+        description: Lead ids, separated by spaces (leave empty with batch on)
+        required: false
+        default: ''
+      batch:
+        description: Also read every lead with a queued build job and no fresh fact sheet
+        type: boolean
+        default: false
+      workers:
+        description: How many reads at once
+        default: '4'
+      max:
+        description: Most leads to read in this run
+        default: '150'
+concurrency:
+  group: read-${{ github.run_id }}
 jobs:
   read:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - run: pip install -q playwright && python3 -m playwright install --with-deps chromium >/dev/null
       - name: Read each business
-        env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEADS: '${{ inputs.lead_ids }}' }
-        run: python3 runner/read_site.py $LEADS
+        env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEADS: '${{ inputs.lead_ids }}', BATCH: '${{ inputs.batch }}', WORKERS: '${{ inputs.workers }}', MAX: '${{ inputs.max }}' }
+        run: |
+          ARGS="--workers ${WORKERS:-4} --max ${MAX:-150}"
+          if [ "$BATCH" = "true" ]; then ARGS="$ARGS --queued"; fi
+          if [ -n "$LEADS" ]; then ARGS="$ARGS --leads $LEADS"; fi
+          python3 reader/batch.py $ARGS

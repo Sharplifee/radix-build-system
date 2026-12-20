@@ -1,29 +1,41 @@
 #!/usr/bin/env python3
-"""Site reader + tool detector + fact sheet (jobs 5, 6, 7).
-Opens a business's own website in a real browser, reads up to 8 pages, and saves one fact sheet:
-text, headings, images, logo, colours, fonts, phones, emails, address, hours, social links and the tools the site runs on.
-Screenshots go to the private radix-reads bucket. Everything is logged to radix_build_log.
-Usage: read_site.py <lead_id> [<lead_id> ...]   Needs SUPABASE_URL and SUPABASE_SERVICE_KEY."""
-import os,sys,re,json,time,urllib.request,urllib.parse,collections
+"""Reader (job 3): every queued lead ends with one usable fact sheet in radix_fact_sheets, whatever kind of lead it is.
+
+  Normal site      -> read it in a real browser (home + up to 7 pages), PC and phone screenshots.
+  Blocked site     -> do not work around it; fall back to the lead record + public listing.
+  Dead / no site   -> lead record + public listing (OpenStreetMap) + saved profile and screenshot.
+  Facebook / IG    -> read the public page without signing in; if it needs a sign-in, fall back as above.
+
+Every sheet gets: source, completeness score with named gaps, builder_ready, thin-site flag, sorted pictures with a
+top-of-page pick, services/products (prices only where shown), chain/franchise and California skip flags.
+Existing fact sheet keys are kept; new ones are only added.
+
+Usage: read_site.py <lead_id> [<lead_id> ...]     Needs SUPABASE_URL and SUPABASE_SERVICE_KEY."""
+import os, sys, re, json, time, urllib.parse, collections
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from playwright.sync_api import sync_playwright
-U=os.environ['SUPABASE_URL'].rstrip('/');K=os.environ['SUPABASE_SERVICE_KEY'];H={'apikey':K,'Authorization':'Bearer '+K}
-def api(path,method='GET',body=None,headers=None,raw=None):
-    d=raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    r=urllib.request.urlopen(urllib.request.Request(U+path,data=d,method=method,headers={**H,'Content-Type':'application/json',**(headers or {})}),timeout=60)
-    t=r.read();return json.loads(t) if t and t[:1] in b'[{' else None
-def log(lead,step,ok,detail=None):
-    try:api('/rest/v1/radix_build_log','POST',{'lead_id':lead,'job':'read','step':step,'ok':ok,'detail':detail or {}},{'Prefer':'return=minimal'})
-    except Exception as e:print('log failed',e)
-TOOLS={'square':r'squareup\.com|square\.site|squarecdn','vagaro':r'vagaro\.com','booksy':r'booksy\.com','calendly':r'calendly\.com','acuity':r'acuityscheduling\.com|as\.me','mindbody':r'mindbodyonline\.com|mindbody\.io','schedulicity':r'schedulicity\.com','glossgenius':r'glossgenius\.com','fresha':r'fresha\.com','styleseat':r'styleseat\.com','housecall pro':r'housecallpro\.com','jobber':r'getjobber\.com|jobber\.com','servicetitan':r'servicetitan\.com','toast':r'toasttab\.com','clover':r'clover\.com','doordash':r'doordash\.com','grubhub':r'grubhub\.com','ubereats':r'ubereats\.com','chownow':r'chownow\.com','opentable':r'opentable\.com','resy':r'resy\.com','shopify':r'cdn\.shopify\.com|myshopify\.com','woocommerce':r'woocommerce','stripe':r'js\.stripe\.com|buy\.stripe\.com','paypal':r'paypal\.com|paypalobjects','jotform':r'jotform\.com','typeform':r'typeform\.com','google forms':r'docs\.google\.com/forms','wufoo':r'wufoo\.com','mailchimp':r'mailchimp\.com|list-manage\.com','klaviyo':r'klaviyo\.com','constant contact':r'constantcontact\.com','google maps':r'google\.com/maps|maps\.googleapis\.com','youtube':r'youtube\.com/embed|youtube-nocookie','vimeo':r'player\.vimeo\.com','google analytics':r'googletagmanager\.com|google-analytics\.com','meta pixel':r'connect\.facebook\.net','tawk':r'tawk\.to','intercom':r'intercom\.io','podium':r'podium\.com','birdeye':r'birdeye\.com','demandforce':r'demandforce\.com','weave':r'getweave\.com','zocdoc':r'zocdoc\.com','nexhealth':r'nexhealth\.com','localmed':r'localmed\.com'}
-PLATFORM={'wix':r'wixstatic\.com|wix\.com','squarespace':r'squarespace\.com|sqspcdn|squarespace-cdn','wordpress':r'wp-content|wp-includes','godaddy':r'godaddy\.com|secureserver\.net|wsimg\.com','weebly':r'weebly\.com|editmysite\.com','webflow':r'webflow\.(com|io)|website-files\.com','duda':r'dudaone|multiscreensite|dudamobile','shopify':r'cdn\.shopify\.com','google sites':r'sites\.google\.com','joomla':r'/media/jui/|joomla','drupal':r'drupal'}
-SOCIAL={'facebook':r'facebook\.com/(?!sharer|share\.php|tr\b|plugins|dialog)','instagram':r'instagram\.com/(?!p/|explore)','tiktok':r'tiktok\.com/@','linkedin':r'linkedin\.com/(company|in)/','yelp':r'yelp\.com/biz','youtube':r'youtube\.com/(@|channel|c/|user/)','x':r'(twitter|x)\.com/(?!intent|share)','pinterest':r'pinterest\.com/','nextdoor':r'nextdoor\.com/','google listing':r'(g\.page|maps\.app\.goo\.gl|goo\.gl/maps|google\.com/maps/place)'}
-WANT=['about','service','menu','pricing','price','contact','book','appointment','gallery','portfolio','team','staff','location','hours','faq','shop','product','review','testimonial']
-JS_PAGE=r"""() => {
+from reader.common import api, log, host, digits10, PHONE_RX, EMAIL_RX, BAD_EMAIL, READER_VERSION, UA_DESKTOP, UA_PHONE, store_image
+from reader.hours import ld_hours
+from reader.images import sort_images
+from reader.services import extract as extract_services
+from reader.judge import chain_check, is_california, thin_check, completeness, builder_ready
+from reader.listing import from_record, osm_lookup
+from reader.social import read_social
+
+TOOLS = {'square': r'squareup\.com|square\.site|squarecdn', 'vagaro': r'vagaro\.com', 'booksy': r'booksy\.com', 'calendly': r'calendly\.com', 'acuity': r'acuityscheduling\.com|as\.me', 'mindbody': r'mindbodyonline\.com|mindbody\.io', 'schedulicity': r'schedulicity\.com', 'glossgenius': r'glossgenius\.com', 'fresha': r'fresha\.com', 'styleseat': r'styleseat\.com', 'housecall pro': r'housecallpro\.com', 'jobber': r'getjobber\.com|jobber\.com', 'servicetitan': r'servicetitan\.com', 'toast': r'toasttab\.com', 'clover': r'clover\.com', 'doordash': r'doordash\.com', 'grubhub': r'grubhub\.com', 'ubereats': r'ubereats\.com', 'chownow': r'chownow\.com', 'opentable': r'opentable\.com', 'resy': r'resy\.com', 'shopify': r'cdn\.shopify\.com|myshopify\.com', 'woocommerce': r'woocommerce', 'stripe': r'js\.stripe\.com|buy\.stripe\.com', 'paypal': r'paypal\.com|paypalobjects', 'jotform': r'jotform\.com', 'typeform': r'typeform\.com', 'google forms': r'docs\.google\.com/forms', 'wufoo': r'wufoo\.com', 'mailchimp': r'mailchimp\.com|list-manage\.com', 'klaviyo': r'klaviyo\.com', 'constant contact': r'constantcontact\.com', 'google maps': r'google\.com/maps|maps\.googleapis\.com', 'youtube': r'youtube\.com/embed|youtube-nocookie', 'vimeo': r'player\.vimeo\.com', 'google analytics': r'googletagmanager\.com|google-analytics\.com', 'meta pixel': r'connect\.facebook\.net', 'tawk': r'tawk\.to', 'intercom': r'intercom\.io', 'podium': r'podium\.com', 'birdeye': r'birdeye\.com', 'demandforce': r'demandforce\.com', 'weave': r'getweave\.com', 'zocdoc': r'zocdoc\.com', 'nexhealth': r'nexhealth\.com', 'localmed': r'localmed\.com'}
+PLATFORM = {'wix': r'wixstatic\.com|wix\.com', 'squarespace': r'squarespace\.com|sqspcdn|squarespace-cdn', 'wordpress': r'wp-content|wp-includes', 'godaddy': r'godaddy\.com|secureserver\.net|wsimg\.com', 'weebly': r'weebly\.com|editmysite\.com', 'webflow': r'webflow\.(com|io)|website-files\.com', 'duda': r'dudaone|multiscreensite|dudamobile', 'shopify': r'cdn\.shopify\.com', 'google sites': r'sites\.google\.com', 'joomla': r'/media/jui/|joomla', 'drupal': r'drupal'}
+SOCIAL = {'facebook': r'facebook\.com/(?!sharer|share\.php|tr\b|plugins|dialog)', 'instagram': r'instagram\.com/(?!p/|explore)', 'tiktok': r'tiktok\.com/@', 'linkedin': r'linkedin\.com/(company|in)/', 'yelp': r'yelp\.com/biz', 'youtube': r'youtube\.com/(@|channel|c/|user/)', 'x': r'(twitter|x)\.com/(?!intent|share)', 'pinterest': r'pinterest\.com/', 'nextdoor': r'nextdoor\.com/', 'google listing': r'(g\.page|maps\.app\.goo\.gl|goo\.gl/maps|google\.com/maps/place)'}
+WANT = ['about', 'service', 'menu', 'pricing', 'price', 'contact', 'book', 'appointment', 'gallery', 'portfolio', 'team', 'staff', 'location', 'hours', 'faq', 'shop', 'product', 'review', 'testimonial']
+BLOCKED_RX = r'just a moment|attention required|access denied|are you a robot|verify you are human|captcha|request blocked|you have been blocked|cf-browser-verification|ddos protection|pardon our interruption|forbidden'
+PARKED_RX = r'domain (is )?for sale|buy this domain|this domain (may be|is) for sale|parked (free|domain)|domain parking|hugedomains|sedo|dan\.com|godaddy\.com/domainsearch|this site can.t be reached|account suspended|website is (currently )?(under construction|coming soon)|future home of|is not (yet )?configured|default web site page|index of /|website expired|renew (your|this) (domain|site)'
+JS_PAGE = r"""() => {
  const T=s=>(s||'').replace(/\s+/g,' ').trim();
  const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>1&&r.height>1&&s.visibility!=='hidden'&&s.display!=='none'};
  const uniq=a=>[...new Set(a)];
  const heads=[...document.querySelectorAll('h1,h2,h3')].filter(vis).map(e=>({l:e.tagName.toLowerCase(),t:T(e.innerText)})).filter(h=>h.t&&h.t.length<200).slice(0,60);
  const text=uniq([...document.querySelectorAll('p,li,blockquote,td,address,figcaption')].filter(vis).map(e=>T(e.innerText)).filter(t=>t.length>=30&&t.length<1500)).slice(0,120);
+ const lis=uniq([...document.querySelectorAll('main li, section li, article li, .menu-item, [class*=service] h4, [class*=service] h3')].filter(vis).filter(e=>!e.closest('nav,header,footer')).map(e=>T(e.innerText)).filter(t=>t.length>=3&&t.length<=60)).slice(0,80);
+ const priced=uniq([...document.querySelectorAll('li,p,tr,div,span,h3,h4,dt,dd')].filter(e=>e.children.length<=6).map(e=>T(e.innerText)).filter(t=>/\$\s?\d/.test(t)&&t.length<=140)).slice(0,80);
  const imgs=[...document.images].filter(i=>i.currentSrc||i.src).map(i=>({src:i.currentSrc||i.src,alt:T(i.alt),w:i.naturalWidth,h:i.naturalHeight,cls:(i.className||'')+' '+(i.id||''),inHeader:!!i.closest('header,nav,[class*=header],[class*=logo],[id*=logo]')})).filter(i=>!/^data:/.test(i.src)).slice(0,80);
  const bgs=uniq([...document.querySelectorAll('section,div,header')].slice(0,400).map(e=>{const m=/url\(["']?(.*?)["']?\)/.exec(getComputedStyle(e).backgroundImage||'');return m&&!/^data:/.test(m[1])?new URL(m[1],location.href).href:null}).filter(Boolean)).slice(0,12);
  const links=[...document.querySelectorAll('a[href]')].map(a=>({href:a.href,t:T(a.innerText).slice(0,60)})).filter(a=>/^(https?:|tel:|mailto:)/.test(a.href)).slice(0,400);
@@ -34,99 +46,314 @@ JS_PAGE=r"""() => {
  const meta=n=>{const e=document.querySelector(`meta[name="${n}"],meta[property="${n}"]`);return e?T(e.content):null};
  const ld=[...document.querySelectorAll('script[type="application/ld+json"]')].map(s=>{try{return JSON.parse(s.textContent)}catch(e){return null}}).filter(Boolean).slice(0,8);
  const icon=(document.querySelector('link[rel~="icon"],link[rel="apple-touch-icon"]')||{}).href||null;
- return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body.innerText).slice(0,20000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
+ return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,lis,priced,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body?document.body.innerText:'').slice(0,20000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
 }"""
-DAYS=r'(mon|tue|wed|thu|fri|sat|sun)[a-z]*'
-def host(u):
-    try:return urllib.parse.urlparse(u).netloc.lower().replace('www.','')
-    except Exception:return ''
-def walk_ld(o,out):
-    if isinstance(o,list):
-        for x in o:walk_ld(x,out)
-    elif isinstance(o,dict):
-        if any(k in o for k in ('telephone','address','openingHours','openingHoursSpecification','sameAs')):out.append(o)
+DAYS = r'(mon|tue|wed|thu|fri|sat|sun)[a-z]*'
+LEAD_COLS = 'id,name,niche,city,address,phone,website,maps_url,rating,reviews,site_kind,presence,alive,social,profile,screenshot_path,source'
+
+
+def walk_ld(o, out):
+    if isinstance(o, list):
+        for x in o:
+            walk_ld(x, out)
+    elif isinstance(o, dict):
+        if any(k in o for k in ('telephone', 'address', 'openingHours', 'openingHoursSpecification', 'sameAs', 'hasOfferCatalog')):
+            out.append(o)
         for v in o.values():
-            if isinstance(v,(dict,list)):walk_ld(v,out)
-def read(lead_id,pw):
-    rows=api('/rest/v1/lead_engine_leads?select=id,name,niche,city,address,phone,website,social,profile&id=eq.'+urllib.parse.quote(lead_id))
-    if not rows:log(lead_id,'lookup',False,{'error':'lead not found'});print(lead_id,'not found');return
-    L=rows[0];site=(L.get('website') or '').strip();t0=time.time()
-    base={'lead':{k:L.get(k) for k in ('id','name','niche','city','address','phone','website')},'known_social':L.get('social')}
-    if not site.startswith('http') or re.search(r'facebook\.com|instagram\.com|linktr\.ee',site,re.I):
-        api('/rest/v1/radix_fact_sheets?on_conflict=lead_id','POST',{'lead_id':lead_id,'source_url':site or None,'status':'no_own_site','pages':0,'facts':base},{'Prefer':'resolution=merge-duplicates,return=minimal'})
-        log(lead_id,'done',True,{'status':'no_own_site'});print(lead_id,'no own site');return
-    log(lead_id,'start',True,{'url':site})
-    b=pw.chromium.launch();pages=[];shots={}
+            if isinstance(v, (dict, list)):
+                walk_ld(v, out)
+
+
+class SiteRefused(Exception):
+    def __init__(self, kind, why):
+        super().__init__(why)
+        self.kind, self.why = kind, why
+
+
+def read_website(lead_id, site, browser, base):
+    """Returns (facts_from_site, shots). Raises SiteRefused('blocked'|'dead', why) when the site cannot be used."""
+    pages, shots = [], {}
+    cx = browser.new_context(viewport={'width': 1366, 'height': 900}, user_agent=UA_DESKTOP, ignore_https_errors=True)
     try:
-        cx=b.new_context(viewport={'width':1366,'height':900},user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',ignore_https_errors=True)
-        p=cx.new_page();p.set_default_timeout(25000)
-        def grab(u):
-            p.goto(u,wait_until='domcontentloaded');p.wait_for_timeout(1800)
-            try:p.evaluate('()=>window.scrollTo(0,document.body.scrollHeight)');p.wait_for_timeout(500);p.evaluate('()=>window.scrollTo(0,0)');p.wait_for_timeout(200)
-            except Exception:pass
-            return p.evaluate(JS_PAGE)
-        home=grab(site);pages.append(home);h0=host(home['url'])
-        try:shots['desktop']=p.screenshot(type='jpeg',quality=70)
-        except Exception:pass
-        seen={home['url'].split('#')[0].rstrip('/')};cand=[]
-        for a in home['links']:
-            u=a['href'].split('#')[0].rstrip('/')
-            if not u.startswith('http') or host(u)!=h0 or u in seen or re.search(r'\.(pdf|jpg|jpeg|png|gif|zip|mp4)(\?|$)',u,re.I):continue
-            s=(u+' '+a['t']).lower();score=max([len(WANT)-i for i,w in enumerate(WANT) if w in s] or [0])
-            seen.add(u);cand.append((score,u))
-        for _,u in sorted(cand,key=lambda x:-x[0])[:7]:
-            try:pages.append(grab(u))
-            except Exception as e:log(lead_id,'page_failed',False,{'url':u,'error':str(e)[:160]})
+        p = cx.new_page()
+        p.set_default_timeout(25000)
+
+        def grab(u, first=False):
+            resp = p.goto(u, wait_until='domcontentloaded')
+            p.wait_for_timeout(1800)
+            try:
+                p.evaluate('()=>window.scrollTo(0,document.body.scrollHeight)'); p.wait_for_timeout(500)
+                p.evaluate('()=>window.scrollTo(0,0)'); p.wait_for_timeout(200)
+            except Exception:
+                pass
+            d = p.evaluate(JS_PAGE)
+            if first:
+                st = resp.status if resp else None
+                head = (d['title'] + ' ' + d['bodyText'][:1500]).lower()
+                if st in (401, 403, 429) or (re.search(BLOCKED_RX, head) and len(d['bodyText']) < 2500):
+                    raise SiteRefused('blocked', f'site refused automated visit (HTTP {st}, "{d["title"][:60]}")')
+                if (st and st >= 500) or st == 404:
+                    raise SiteRefused('dead', f'home page answered HTTP {st}')
+                if re.search(PARKED_RX, head) or (len(d['bodyText']) < 80 and not d['imgs']):
+                    raise SiteRefused('dead', 'parked, for sale, expired or empty page')
+            return d
         try:
-            ph=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,is_mobile=True,has_touch=True,user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',ignore_https_errors=True)
-            q=ph.new_page();q.set_default_timeout(25000);q.goto(site,wait_until='domcontentloaded');q.wait_for_timeout(1800);shots['phone']=q.screenshot(type='jpeg',quality=70)
-            base['phone_sideways_scroll']=q.evaluate('()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+2')
-        except Exception as e:log(lead_id,'phone_shot_failed',False,{'error':str(e)[:160]})
-    except Exception as e:
-        b.close();api('/rest/v1/radix_fact_sheets?on_conflict=lead_id','POST',{'lead_id':lead_id,'source_url':site,'status':'failed','pages':len(pages),'facts':{**base,'error':str(e)[:300]}},{'Prefer':'resolution=merge-duplicates,return=minimal'})
-        log(lead_id,'done',False,{'status':'failed','error':str(e)[:300]});print(lead_id,'FAILED',str(e)[:120]);return
-    b.close()
-    alltext=' \n '.join(pg['bodyText'] for pg in pages);allsrc=' '.join(s for pg in pages for s in pg['srcs'])+' '+' '.join(a['href'] for pg in pages for a in pg['links'])
-    phones=collections.Counter(re.sub(r'\D','',m)[-10:] for m in re.findall(r'(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}',alltext));phones.update(re.sub(r'\D','',a['href'])[-10:] for pg in pages for a in pg['links'] if a['href'].startswith('tel:'))
-    emails=collections.Counter(e.lower() for e in re.findall(r'[\w.+-]+@[\w-]+\.[\w.-]+',alltext) if not re.search(r'\.(png|jpg|gif|svg|webp)$|sentry|wixpress|example\.',e,re.I));emails.update(a['href'][7:].split('?')[0].lower() for pg in pages for a in pg['links'] if a['href'].startswith('mailto:'))
-    hours=[];
+            home = grab(site, first=True)
+        except SiteRefused:
+            raise
+        except Exception as e:
+            msg = str(e)
+            kind = 'dead' if re.search(r'ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_ADDRESS|ERR_SSL|ERR_CERT|Timeout|ERR_TIMED_OUT|ERR_EMPTY_RESPONSE|ERR_TOO_MANY_REDIRECTS', msg) else 'dead'
+            raise SiteRefused(kind, msg.split('\n')[0][:200])
+        pages.append(home)
+        h0 = host(home['url'])
+        try:
+            shots['desktop'] = p.screenshot(type='jpeg', quality=70)
+        except Exception:
+            pass
+        seen, cand = {home['url'].split('#')[0].rstrip('/')}, []
+        for a in home['links']:
+            u = a['href'].split('#')[0].rstrip('/')
+            if not u.startswith('http') or host(u) != h0 or u in seen or re.search(r'\.(pdf|jpg|jpeg|png|gif|zip|mp4)(\?|$)', u, re.I):
+                continue
+            s = (u + ' ' + a['t']).lower()
+            score = max([len(WANT) - i for i, w in enumerate(WANT) if w in s] or [0])
+            seen.add(u)
+            cand.append((score, u))
+        for _, u in sorted(cand, key=lambda x: -x[0])[:7]:
+            try:
+                pages.append(grab(u))
+            except Exception as e:
+                log(lead_id, 'page_failed', False, {'url': u, 'error': str(e)[:160]})
+        try:
+            ph = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE, ignore_https_errors=True)
+            q = ph.new_page(); q.set_default_timeout(25000)
+            q.goto(site, wait_until='domcontentloaded'); q.wait_for_timeout(1800)
+            shots['phone'] = q.screenshot(type='jpeg', quality=70)
+            base['phone_sideways_scroll'] = q.evaluate('()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+2')
+            ph.close()
+        except Exception as e:
+            log(lead_id, 'phone_shot_failed', False, {'error': str(e)[:160]})
+    finally:
+        cx.close()
+
+    alltext = ' \n '.join(pg['bodyText'] for pg in pages)
+    allsrc = ' '.join(s for pg in pages for s in pg['srcs']) + ' ' + ' '.join(a['href'] for pg in pages for a in pg['links'])
+    phones = collections.Counter(digits10(m) for m in re.findall(PHONE_RX, alltext) if digits10(m))
+    phones.update(digits10(a['href']) for pg in pages for a in pg['links'] if a['href'].startswith('tel:') and digits10(a['href']))
+    emails = collections.Counter(e.lower() for e in re.findall(EMAIL_RX, alltext, re.I) if not re.search(BAD_EMAIL, e, re.I))
+    emails.update(a['href'][7:].split('?')[0].lower() for pg in pages for a in pg['links'] if a['href'].startswith('mailto:') and '@' in a['href'])
+    hours = []
     for pg in pages:
-        for m in re.finditer(r'((?:'+DAYS+r')(?:\s*(?:-|–|to|through|&|,)\s*'+DAYS+r')?\s*:?\s*(?:closed|by appointment|\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:-|–|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?))',pg['bodyText'],re.I):
-            s=re.sub(r'\s+',' ',m.group(1)).strip()
-            if s.lower() not in [x.lower() for x in hours]:hours.append(s)
-    ld=[];[walk_ld(pg['ld'],ld) for pg in pages]
-    social={}
+        for m in re.finditer(r'((?:' + DAYS + r')(?:\s*(?:-|–|to|through|&|,)\s*' + DAYS + r')?\s*:?\s*(?:closed|by appointment|\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:-|–|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?))', pg['bodyText'], re.I):
+            s = re.sub(r'\s+', ' ', m.group(1)).strip()
+            if s.lower() not in [x.lower() for x in hours]:
+                hours.append(s)
+    ld = []
+    [walk_ld(pg['ld'], ld) for pg in pages]
+    social = {}
     for pg in pages:
         for a in pg['links']:
-            for k,rx in SOCIAL.items():
-                if k not in social and re.search(rx,a['href'],re.I):social[k]=a['href']
-    tools={};
-    for k,rx in TOOLS.items():
-        m=re.search(rx,allsrc,re.I)
-        if m:
-            hit=[a for pg in pages for a in pg['links'] if re.search(rx,a['href'],re.I)]
-            tools[k]={'links':sorted({a['href'] for a in hit})[:5],'labels':sorted({a['t'] for a in hit if a['t']})[:5]}
-    platform=[k for k,rx in PLATFORM.items() if re.search(rx,allsrc+' '+(home.get('generator') or ''),re.I)]
-    imgs={}
+            for k, rx in SOCIAL.items():
+                if k not in social and re.search(rx, a['href'], re.I):
+                    social[k] = a['href']
+    tools = {}
+    for k, rx in TOOLS.items():
+        if re.search(rx, allsrc, re.I):
+            hit = [a for pg in pages for a in pg['links'] if re.search(rx, a['href'], re.I)]
+            tools[k] = {'links': sorted({a['href'] for a in hit})[:5], 'labels': sorted({a['t'] for a in hit if a['t']})[:5]}
+    platform = [k for k, rx in PLATFORM.items() if re.search(rx, allsrc + ' ' + (home.get('generator') or ''), re.I)]
+    imgs = {}
     for pg in pages:
         for i in pg['imgs']:
-            if i['src'] not in imgs and (i['w'] or 0)>=120:imgs[i['src']]=i
-    logo=next((i['src'] for i in home['imgs'] if re.search('logo',(i['src']+' '+i['alt']+' '+i['cls']),re.I)),None) or next((i['src'] for i in home['imgs'] if i['inHeader']),None)
-    years=[int(y) for y in re.findall(r'(?:©|&copy;|copyright)\s*(?:\d{4}\s*[-–]\s*)?(\d{4})',alltext,re.I)]
-    facts={**base,'read_seconds':round(time.time()-t0,1),'final_url':home['url'],'title':home['title'],'description':home['desc'],'site_name':home['ogSite'],'nav':home['nav'],'platform':platform,'generator':home['generator'],'has_phone_layout_tag':home['viewport'],'copyright_year':max(years) if years else None,
-      'logo':logo,'icon':home['icon'],'og_image':home['ogImage'],'brand':home['css'],
-      'phones':[p for p,_ in phones.most_common(4) if len(p)==10],'emails':[e for e,_ in emails.most_common(4)],'hours_found':hours[:14],'structured_data':ld[:4],'social':social,'tools':tools,
-      'pages':[{'url':pg['url'],'title':pg['title'],'headings':pg['heads'],'text':pg['text'][:60]} for pg in pages],
-      'images':sorted(imgs.values(),key=lambda i:-(i['w'] or 0)*(i['h'] or 0))[:40],'background_images':sorted({b for pg in pages for b in pg['bgs']})[:12],'shots':{}}
-    for k,img in shots.items():
-        path=f'{lead_id}/home-{k}.jpg'
-        try:api('/storage/v1/object/radix-reads/'+urllib.parse.quote(path),'POST',raw=img,headers={'Content-Type':'image/jpeg','x-upsert':'true'});facts['shots'][k]=path
-        except Exception as e:log(lead_id,'shot_upload_failed',False,{'error':str(e)[:160]})
-    api('/rest/v1/radix_fact_sheets?on_conflict=lead_id','POST',{'lead_id':lead_id,'source_url':site,'status':'ok','pages':len(pages),'facts':facts},{'Prefer':'resolution=merge-duplicates,return=minimal'})
-    summary={'status':'ok','pages':len(pages),'text_blocks':sum(len(pg['text']) for pg in pages),'images':len(facts['images']),'logo':bool(logo),'phones':len(facts['phones']),'emails':len(facts['emails']),'hours':len(hours),'social':sorted(social),'tools':sorted(tools),'platform':platform,'seconds':facts['read_seconds']}
-    log(lead_id,'done',True,summary);print(lead_id,L.get('name'),json.dumps(summary))
-if __name__=='__main__':
+            if i['src'] not in imgs:
+                imgs[i['src']] = i
+    logo = next((i['src'] for i in home['imgs'] if re.search('logo', (i['src'] + ' ' + i['alt'] + ' ' + i['cls']), re.I)), None) or next((i['src'] for i in home['imgs'] if i['inHeader']), None)
+    years = [int(y) for y in re.findall(r'(?:©|&copy;|copyright)\s*(?:\d{4}\s*[-–]\s*)?(\d{4})', alltext, re.I)]
+    about = []
+    if home.get('desc') and len(home['desc']) > 40:
+        about.append(home['desc'])
+    about_pages = [pg for pg in pages if re.search(r'about|story|who-we-are|our-team', pg['url'], re.I)] + [home]
+    for pg in about_pages:
+        for t in pg['text']:
+            if len(t) >= 80 and not re.search(r'cookie|privacy|©|copyright|all rights reserved', t, re.I) and t not in about:
+                about.append(t)
+            if len(about) >= 4:
+                break
+        if len(about) >= 4:
+            break
+    ld_addr = None
+    for o in ld:
+        a = o.get('address')
+        if isinstance(a, dict) and a.get('streetAddress'):
+            ld_addr = ', '.join(x for x in [a.get('streetAddress'), a.get('addressLocality'), a.get('addressRegion')] if x)
+            break
+    sorted_imgs, best, dropped, counts = sort_images(list(imgs.values()), home.get('ogImage'), sorted({b for pg in pages for b in pg['bgs']}), logo)
+    f = {
+        'final_url': home['url'], 'title': home['title'], 'description': home['desc'], 'site_name': home['ogSite'], 'nav': home['nav'],
+        'platform': platform, 'generator': home['generator'], 'has_phone_layout_tag': home['viewport'],
+        'copyright_year': max(years) if years else None, 'logo': logo, 'icon': home['icon'], 'og_image': home['ogImage'], 'brand': home['css'],
+        'phones': [p for p, _ in phones.most_common(4)], 'emails': [e for e, _ in emails.most_common(4)],
+        'hours_found': hours[:14] or ld_hours(ld), 'structured_data': ld[:4], 'social': social, 'tools': tools,
+        'pages': [{'url': pg['url'], 'title': pg['title'], 'headings': pg['heads'], 'text': pg['text'][:60]} for pg in pages],
+        'images': sorted_imgs, 'best_image': best, 'image_counts': counts, 'images_dropped': dropped,
+        'background_images': sorted({b for pg in pages for b in pg['bgs']})[:12],
+        'about_text': about[:4], 'services': extract_services(pages, ld), 'thin': thin_check(pages), 'ld_address': ld_addr,
+    }
+    return f, shots, len(pages)
+
+
+def save(lead_id, row):
+    api('/rest/v1/radix_fact_sheets?on_conflict=lead_id', 'POST', row, {'Prefer': 'resolution=merge-duplicates,return=minimal'})
+
+
+def read(lead_id, browser):
+    t0 = time.time()
+    rows = api('/rest/v1/lead_engine_leads?select=' + LEAD_COLS + '&id=eq.' + urllib.parse.quote(lead_id))
+    if not rows:
+        log(lead_id, 'lookup', False, {'error': 'lead not found'}); print(lead_id, 'not found'); return None
+    L = rows[0]
+    rec = from_record(L)
+    site = (L.get('website') or '').strip()
+    is_social_url = bool(re.search(r'facebook\.com|instagram\.com|linktr\.ee|fb\.me', site, re.I))
+    base = {'lead': {k: L.get(k) for k in ('id', 'name', 'niche', 'city', 'address', 'phone', 'website')}, 'known_social': L.get('social')}
+    log(lead_id, 'start', True, {'website': site or None, 'site_kind': L.get('site_kind')})
+
+    # Skip checks first: chains and California never get a build.
+    chain = chain_check(L)
+    ca = is_california(L)
+    skip = {'skip': chain['is_chain'] or ca, 'reason': 'california' if ca else ('chain or franchise' if chain['is_chain'] else None)}
+
+    f = {**base, **{k: None for k in ('final_url', 'title', 'description', 'site_name', 'generator', 'has_phone_layout_tag', 'copyright_year', 'logo', 'icon', 'og_image')},
+         'nav': [], 'platform': [], 'brand': {}, 'phones': [], 'emails': [], 'hours_found': [], 'structured_data': [], 'social': {}, 'tools': {},
+         'pages': [], 'images': [], 'background_images': [], 'shots': {}, 'about_text': [], 'services': [], 'best_image': None}
+    status, source, used, pages_n, site_note, shots = 'no_own_site', 'lead record', ['lead record'], 0, None, {}
+
+    if skip['skip']:
+        status = 'skipped'
+    elif browser is None:
+        status, site_note = 'failed', 'browser crashed; fact sheet built from the lead record only'
+    elif site.startswith('http') and not is_social_url:
+        try:
+            sf, shots, pages_n = read_website(lead_id, site, browser, base)
+            f.update(sf); status, source = 'ok', 'website'; used = ['website', 'lead record']
+        except SiteRefused as e:
+            status, site_note = e.kind, e.why
+            log(lead_id, 'site_' + e.kind, False, {'url': site, 'why': e.why})
+        except Exception as e:
+            status, site_note = 'dead', str(e)[:200]
+            log(lead_id, 'site_failed', False, {'url': site, 'error': str(e)[:200]})
+
+    # Social page: when the business has no usable website of its own.
+    social_page = None
+    if status not in ('ok', 'skipped'):
+        cand = [rec['social'].get('facebook'), rec['social'].get('instagram'), site if is_social_url else None]
+        cand = [c for c in cand if c and re.search(r'facebook\.com|instagram\.com|fb\.me', c, re.I)]
+        if cand and browser is not None:
+            cx = browser.new_context(viewport={'width': 1280, 'height': 900}, user_agent=UA_DESKTOP, locale='en-US')
+            try:
+                for u in cand[:2]:
+                    sp = read_social(cx, lead_id, u)
+                    log(lead_id, 'social_' + sp['status'], sp['status'] in ('read', 'share_card_only'), {'url': u, 'images': len(sp.get('images') or [])})
+                    if sp['status'] in ('read', 'share_card_only'):
+                        social_page = sp
+                        break
+                    social_page = social_page or sp
+            finally:
+                cx.close()
+
+    # Public listing details: every lead (fills hours and gaps on site reads too).
+    listing = None if skip['skip'] else osm_lookup(L)
+
+    # ---- merge, record first for identity, then best source for each field ----
+    biz = dict(rec['business'])
+    if f.get('ld_address') and not biz.get('address'):
+        biz['address'] = f['ld_address']
+    if listing and not biz.get('address'):
+        biz['address'] = listing.get('address')
+    f['business'] = biz
+    f['phones'] = list(dict.fromkeys((f.get('phones') or []) + rec['phones'] + ([listing['phone']] if listing and listing.get('phone') else [])))[:4]
+    f['emails'] = list(dict.fromkeys((f.get('emails') or []) + rec['emails'] + ([listing['email'].lower()] if listing and listing.get('email') else [])))[:4]
+    f['social'] = {**rec['social'], **(f.get('social') or {})}
+    if listing:
+        for k in ('facebook', 'instagram'):
+            if listing.get(k) and k not in f['social']:
+                f['social'][k] = listing[k] if listing[k].startswith('http') else f'https://www.{k}.com/{listing[k].lstrip("@")}'
+        if not f['hours_found'] and listing.get('hours'):
+            f['hours_found'] = listing['hours']; f['hours_source'] = 'openstreetmap'
+        if listing.get('description') and not f['about_text']:
+            f['about_text'] = [listing['description']]
+        used.append('openstreetmap')
+    if f['hours_found'] and 'hours_source' not in f:
+        f['hours_source'] = 'website'
+    if social_page and social_page['status'] in ('read', 'share_card_only'):
+        used.append(social_page['source'] + ' page')
+        if source == 'lead record':
+            source = social_page['source']
+        f['phones'] = list(dict.fromkeys(f['phones'] + social_page.get('phones', [])))[:4]
+        f['emails'] = list(dict.fromkeys(f['emails'] + social_page.get('emails', [])))[:4]
+        if social_page.get('about'):
+            f['about_text'] = f['about_text'] or [social_page['about']]
+        if social_page.get('shot'):
+            f['shots']['social_page'] = social_page['shot']
+        imgs, best, dropped, counts = sort_images(social_page.get('images'), None, None, None)
+        f['images'], f['best_image'], f['image_counts'], f['images_dropped'] = imgs, best, counts, dropped
+        if not f['title']:
+            f['title'] = social_page.get('name')
+    f['social_page'] = {k: v for k, v in (social_page or {}).items() if k != 'images'} or None
+    f['listing'] = listing
+    f['old_site_screenshot'] = rec['old_site_screenshot']
+    f['record_notes'] = rec['record_notes']
+    if 'thin' not in f or status != 'ok':
+        f['thin'] = {'is_thin': True, 'text_chars': sum(len(t) for t in f['about_text']), 'text_blocks': len(f['about_text']),
+                     'note': 'No website text to work from. Write little; use only what is listed here.'}
+    f['site_problem'] = site_note
+    f['chain'] = chain
+    f['skip'] = skip
+    f['source'] = source
+    f['sources_used'] = list(dict.fromkeys(used))
+    score, gaps, have = completeness(f)
+    ready, why_not = builder_ready(f, score)
+    f['completeness'] = {'score': score, 'gaps': gaps, 'have': have}
+    f['builder_ready'] = ready
+    f['not_ready_reason'] = why_not
+    f['reader_version'] = READER_VERSION
+    for k, img in shots.items():
+        path = store_image(lead_id, f'home-{k}.jpg', img)
+        if path:
+            f['shots'][k] = path
+    f['read_seconds'] = round(time.time() - t0, 1)
+    save(lead_id, {'lead_id': lead_id, 'source_url': site or None, 'status': status, 'pages': pages_n, 'facts': f,
+                   'source': source, 'completeness': score, 'builder_ready': ready, 'skip_reason': skip['reason'],
+                   'reader_version': READER_VERSION, 'read_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
+    summary = {'status': status, 'source': source, 'score': score, 'ready': ready, 'gaps': gaps, 'pages': pages_n,
+               'images': len(f['images']), 'services': len(f['services']), 'thin': f['thin']['is_thin'],
+               'chain': chain['is_chain'], 'skip': skip['reason'], 'seconds': f['read_seconds']}
+    log(lead_id, 'done', True, summary)
+    print(lead_id, '|', L.get('name'), '|', json.dumps(summary), flush=True)
+    return summary
+
+
+def main(ids):
     with sync_playwright() as pw:
-        for lid in sys.argv[1:]:
-            try:read(lid,pw)
-            except Exception as e:log(lid,'crash',False,{'error':str(e)[:300]});print(lid,'CRASH',str(e)[:200])
+        browser = pw.chromium.launch()
+        for lid in ids:
+            try:
+                read(lid, browser)
+            except Exception as e:
+                log(lid, 'crash', False, {'error': str(e)[:300]})
+                print(lid, 'CRASH', str(e)[:200], flush=True)
+                try:
+                    read(lid, None)  # still leave a fact sheet, from the record alone
+                except Exception as e2:
+                    log(lid, 'crash_fallback_failed', False, {'error': str(e2)[:300]})
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+                browser = pw.chromium.launch()
+        browser.close()
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])
