@@ -19,5 +19,5 @@ When Connor approves or swaps one, only the styles listed beside it change.
 | 10 | earthbounddesigns.com | Landscaping | Nature palette, large project photos, simple path to a quote | fresh-natural |
 
 How these were found: 2026 roundups (Colorlib's dentist, HVAC, salon, med spa, tattoo and accountant lists; My Codeless Website's
-landscaping list). Only istabakestudio.com was opened directly in this session; the rest were taken from those lists and not opened here.
+landscaping list). All ten were opened in Chrome and screenshotted on Dec 20, 2026 at 11:39 AM: all live. Weakest of the ten on a second look: kensingtonmechanical.com (busy, dated icon row) and northernheightsdental.com (plain hero) are the first to swap.
 None of these are in Utah County and none are Radix leads, on purpose: references should not be businesses we might pitch.
