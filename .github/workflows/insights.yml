@@ -1,0 +1,34 @@
+name: Insights
+on:
+  schedule:
+    - cron: '17 * * * *'        # heat maps for sites visited in the last 2 hours
+  push:
+    branches: [main]
+    paths: ['tracker/tracker.js']   # a tracker change reaches every published site
+  workflow_dispatch:
+    inputs:
+      action:
+        description: heatmap | refresh | link
+        default: heatmap
+      args:
+        description: 'heatmap/refresh: site ids (blank = all). link: site_id --name "..." --role owner --channel text'
+        default: ''
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        if: github.event_name == 'schedule' || inputs.action == 'heatmap' || inputs.action == ''
+        run: pip install -q playwright numpy opencv-python-headless && python3 -m playwright install --with-deps chromium >/dev/null
+      - name: Refresh the tracker in published sites
+        if: github.event_name == 'push' || inputs.action == 'refresh'
+        run: python3 insights/refresh_tracker.py ${{ inputs.args }}
+      - name: Heat maps
+        if: github.event_name == 'schedule' || inputs.action == 'heatmap' || inputs.action == ''
+        run: python3 insights/heatmap.py ${{ inputs.args }}
+      - name: Make a link
+        if: inputs.action == 'link'
+        run: eval python3 insights/make_link.py ${{ inputs.args }}

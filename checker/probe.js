@@ -119,10 +119,16 @@
     const footer = D.querySelector('footer,[data-sec=footer]');
     const noticeEls = [...D.querySelectorAll('*')].filter(e => {
       const a = ((e.id || '') + ' ' + (typeof e.className === 'string' ? e.className : '') + ' ' + [...e.attributes].map(x => x.name).join(' ')).toLowerCase();
+      if (e.closest('[data-rx-disclosure],[data-rx-privacy]')) return false;
       return /data-rx-notice|\bcookie|consent|gdpr|ccpa|privacy-banner|tracking-notice|rx-notice|notice-bar/.test(a);
     }).map(e => ({ el: path(e), vis: vis(e), text: T(e.innerText).slice(0, 80) })).slice(0, 8);
-    const fixedBars = [...D.querySelectorAll('body *')].filter(e => { const s = cs(e); return (s.position === 'fixed') && vis(e) && T(e.innerText).length > 20; }).map(e => ({ el: path(e), text: T(e.innerText).slice(0, 160) })).slice(0, 6);
-    return { title: D.title, lang: de.lang, text: D.body.innerText, html_len: de.outerHTML.length, links, buttons, imgs, secs, untagged, scripts, ids,
+    const fixedBars = [...D.querySelectorAll('body *')].filter(e => { const s = cs(e); return !e.closest('[data-rx-disclosure]') && (s.position === 'fixed') && vis(e) && T(e.innerText).length > 20; }).map(e => ({ el: path(e), text: T(e.innerText).slice(0, 160) })).slice(0, 6);
+    const disc = D.querySelector('[data-rx-disclosure]'), priv = D.querySelector('[data-rx-privacy]');
+    let bodyText = D.body.innerText;
+    for (const x of [disc, priv]) if (x && x.innerText) bodyText = bodyText.split(x.innerText).join(' ');
+    const disclosure = { present: !!disc, vis: !!(disc && vis(disc)), text: disc ? T(disc.innerText) : '', hasOk: !!(disc && disc.querySelector('[data-rx-ok]')),
+      hasDetails: !!(disc && disc.querySelector('a[href*="/privacy"]')), privacyLink: !!priv };
+    return { title: D.title, lang: de.lang, text: bodyText, disclosure, html_len: de.outerHTML.length, links, buttons, imgs, secs, untagged, scripts, ids,
       footerText: footer ? T(footer.innerText) : '', hasTheme: !!D.getElementById('rxTheme'), trackerRan: W.__rxTrack === 1,
       h1: [...D.querySelectorAll('h1')].filter(vis).map(h => T(h.innerText)), noticeEls, fixedBars, viewportMeta: !!D.querySelector('meta[name=viewport]') };
   }

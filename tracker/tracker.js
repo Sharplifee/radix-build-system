@@ -1,6 +1,8 @@
-/* Radix tracker v1 (Dec 17 2026). First-party, inlined into every built site.
+/* Radix tracker v2 (Dec 20 2026). First-party, inlined into every built site.
    Records opens, time, device, scrolling, pointer movement, taps and section dwell.
    Never reads what anyone types. Sends to the radix-track intake only.
+   Shows a short disclosure bar once per device (data-rx-disclosure), with a link to /privacy
+   and an OK button. It never blocks the page. A small "How this preview is measured" link stays in the footer.
    Config: <script data-site="lead-id--a"> or window.RADIX_TRACK={site:'...'} before this script. */
 (function () {
   'use strict';
@@ -60,6 +62,32 @@
     }
     return o;
   }
+
+  /* disclosure: one short line, once per device, never blocks the page */
+  var PRIV = 'https://radix-sites.vercel.app/privacy';
+  function disclose() {
+    if (!d.body || d.querySelector('[data-rx-disclosure]')) return;
+    var dark = theme() === 'dark';
+    var fg = dark ? '#e8e8ea' : '#1b1b1f', bg = dark ? 'rgba(28,28,32,.96)' : 'rgba(255,255,255,.97)', ln = dark ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.12)';
+    var foot = d.querySelector('footer,[data-sec=footer]');
+    if (foot && !foot.querySelector('[data-rx-privacy]')) {
+      var a = d.createElement('a'); a.setAttribute('data-rx-privacy', ''); a.href = PRIV; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = 'How this preview is measured'; a.style.cssText = 'display:inline-block;margin-top:8px;font-size:12px;opacity:.7;color:inherit';
+      foot.appendChild(a);
+    }
+    if (ls('rx_ok')) return;
+    var b = d.createElement('div'); b.setAttribute('data-rx-disclosure', ''); b.setAttribute('role', 'note');
+    b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;max-width:560px;margin:0 auto;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 14px;border-radius:12px;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.18);color:' + fg + ';background:' + bg + ';border:1px solid ' + ln;
+    var p = d.createElement('span'); p.style.flex = '1';
+    p.appendChild(d.createTextNode('This preview was made for your business. We measure how it is viewed (opens, device, scrolling and taps) to tailor it. Nothing you type is recorded. '));
+    var m = d.createElement('a'); m.href = PRIV; m.target = '_blank'; m.rel = 'noopener'; m.textContent = 'Details'; m.style.color = 'inherit'; p.appendChild(m);
+    var ok = d.createElement('button'); ok.type = 'button'; ok.textContent = 'OK'; ok.setAttribute('data-rx-ok', '');
+    ok.style.cssText = 'flex:none;min-height:36px;padding:0 14px;border-radius:9px;border:1px solid ' + ln + ';background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer';
+    ok.addEventListener('click', function (e) { e.stopPropagation(); ls('rx_ok', '1'); ev('disclosure_ok', {}); if (b.parentNode) b.parentNode.removeChild(b); });
+    b.appendChild(p); b.appendChild(ok); d.body.appendChild(b);
+    ev('disclosure_shown', {});
+  }
+  if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', disclose); else disclose();
   /* open */
   ev('open', { path: location.pathname, title: (d.title || '').slice(0, 80), visit: visits, lang: navigator.language || '', tz: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ''; } })(), sw: screen.width, sh: screen.height, dpr: w.devicePixelRatio || 1, touch: touch, theme: theme(), doc_h: docH(), auto: !!navigator.webdriver });
   /* active time and scroll depth */

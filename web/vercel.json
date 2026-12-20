@@ -1,1 +1,1 @@
-{"rewrites":[{"source":"/:id([a-z0-9][a-z0-9-]+)","destination":"/api/s?id=:id"}]}
+{"rewrites":[{"source":"/privacy","destination":"/privacy.html"},{"source":"/:id([a-z0-9][a-z0-9-]+)","destination":"/api/s?id=:id"}]}

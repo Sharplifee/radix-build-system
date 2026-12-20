@@ -28,7 +28,7 @@ python3 builder/build.py --lead <lead_id> --version a|b --out <file.html>
   California addresses, and fact sheets whose status is not `ok`.
 - Every page carries: `id="rxTheme"` switch, `data-sec` on every section, `data-track` on every
   button and link that matters, the tracker inlined with `data-site="<site_id>"`, and the footer line
-  "Site preview by Williams & Co™". No tracking notice of any kind.
+  "Site preview by Williams & Co™". The tracker adds Radix's short disclosure line and footer link by itself; the builder adds no other notice.
 - Logs one line per build to `radix_build_log` (job `build`), with seconds, model, style, images.
 
 Needs on the runner: Python 3.10+, `pip install -r builder/requirements.txt`, and

@@ -260,6 +260,13 @@ def browse(html, site_id, other_pc_jpg):
                 except Exception as e: d['errors'].append('scroll failed: ' + str(e)[:120])
                 page.wait_for_timeout(1200)  # anything that pops up late (banners, notices) has time to show
                 d['content'] = page.evaluate(PROBE, 'content')
+                # Radix's own disclosure bar: record it, then press OK so layout, contrast and screenshots show the site itself
+                try:
+                    if d['content'].get('disclosure', {}).get('hasOk'):
+                        page.locator('[data-rx-disclosure] [data-rx-ok]').first.click(timeout=4000); page.wait_for_timeout(300)
+                        d['disclosure_dismissed'] = page.evaluate("() => !document.querySelector('[data-rx-disclosure]')")
+                except Exception as e:
+                    d['errors'].append('disclosure OK button did not work: ' + str(e).splitlines()[0][:120])
                 d['layout'] = page.evaluate(PROBE, 'layout')
                 d['contrast'] = [page.evaluate(PROBE, 'contrast')]
                 d['sig'] = page.evaluate(PROBE, 'sig')
@@ -540,7 +547,14 @@ def chk_required(B, html, site_id):
     miss += [b for b in c['buttons'] if b['vis'] and not b['track']]
     for m in miss[:4]: probs.append(f'button or main link without data-track: "{m["text"]}" ({m["el"]})')
     if not c['viewportMeta']: probs.append('no phone layout tag (meta viewport)')
-    # silent tracking: anything that tells the visitor they are measured is a hard fail
+    # Radix's own short disclosure must show on both sizes with its OK button and details link (Connor, Dec 20 2026).
+    # Any other notice, cookie banner or consent box is still a fail.
+    for k, d in B.items():
+        ds = d['content'].get('disclosure', {})
+        if not (ds.get('present') and ds.get('vis')): probs.append(f'{k}: the Radix disclosure line did not show')
+        elif not (ds.get('hasOk') and ds.get('hasDetails')): probs.append(f'{k}: the Radix disclosure is missing its OK button or Details link')
+        elif d.get('disclosure_dismissed') is False: probs.append(f'{k}: pressing OK did not close the Radix disclosure')
+        if not ds.get('privacyLink'): probs.append(f'{k}: footer link "How this preview is measured" missing')
     for k, d in B.items():
         cc = d['content']
         for m in R.NOTICE_RX.finditer(cc['text']):

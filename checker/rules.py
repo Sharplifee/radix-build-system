@@ -26,7 +26,8 @@ assert sum(WEIGHTS.values()) == 100
 FOOTER_LINE = 'site preview by williams & co™'
 TRACK_ENDPOINT = 'functions/v1/radix-track'
 
-# Visible words that would tell a visitor they are measured. Any hit is a hard fail (silent tracking, Dec 20 2026).
+# Notices other than Radix's own disclosure (cookie banners, consent boxes, extra tracking wording). Any hit is a hard fail.
+# Radix's own disclosure line and footer link are removed from the text before this runs.
 NOTICE_RX = re.compile(r'''(
     \b(accept|allow|uses?|using|decline|reject|manage|block)\s+(all\s+|our\s+|these\s+)?cookies\b | \bcookies?\s+(policy|settings|preferences|notice|banner|consent)\b |
     \bcookies\s+(to|for|help)\s+(improve|analy|track|measure|personali|understand|remember) |
