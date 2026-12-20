@@ -1,5 +1,8 @@
 name: Read businesses
 on:
+  push:
+    branches: [main]
+    paths: ['reader/**', 'runner/read_site.py', '.github/workflows/read.yml']
   workflow_dispatch:
     inputs:
       lead_ids:
@@ -28,7 +31,7 @@ jobs:
       - name: Read each business
         env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEADS: '${{ inputs.lead_ids }}', BATCH: '${{ inputs.batch }}', WORKERS: '${{ inputs.workers }}', MAX: '${{ inputs.max }}' }
         run: |
-          ARGS="--workers ${WORKERS:-4} --max ${MAX:-150}"
+          ARGS="--workers ${WORKERS:-4} --max ${MAX:-150} --requests"
           if [ "$BATCH" = "true" ]; then ARGS="$ARGS --queued"; fi
           if [ -n "$LEADS" ]; then ARGS="$ARGS --leads $LEADS"; fi
           python3 reader/batch.py $ARGS

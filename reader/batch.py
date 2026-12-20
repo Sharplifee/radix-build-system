@@ -3,6 +3,7 @@
 
   python3 reader/batch.py --queued [--workers 4] [--max 150] [--fresh-days 14]
   python3 reader/batch.py --leads id1 id2 ...  [--workers 4]
+  python3 reader/batch.py --requests          (reads rows waiting in table radix_read_requests)
 
 Sizing: about 30-60 seconds a site read, about 5-15 seconds a record-only read. 4 workers on one GitHub runner
 covers 150 leads in roughly 30-45 minutes; one run a day or several small runs both fit.
@@ -36,6 +37,26 @@ def queued_needing_read(fresh_days, cap):
     return need[:cap]
 
 
+def take_requests(cap):
+    """Rows in radix_read_requests not yet taken: lets a read be asked for without a workflow input."""
+    try:
+        rows = api('/rest/v1/radix_read_requests?select=id,lead_id&taken_at=is.null&order=id.asc&limit=' + str(cap)) or []
+    except urllib.error.HTTPError as e:
+        print(f'radix_read_requests not readable (HTTP {e.code}).')
+        return [], []
+    if rows:
+        api('/rest/v1/radix_read_requests?id=in.(' + ','.join(str(r['id']) for r in rows) + ')', 'PATCH',
+            {'taken_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}, {'Prefer': 'return=minimal'})
+    print(f'{len(rows)} read requests taken.')
+    return [r['lead_id'] for r in rows], [r['id'] for r in rows]
+
+
+def mark_done(req_ids):
+    if req_ids:
+        api('/rest/v1/radix_read_requests?id=in.(' + ','.join(map(str, req_ids)) + ')', 'PATCH',
+            {'done_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}, {'Prefer': 'return=minimal'})
+
+
 def run(ids, workers):
     if not ids:
         print('Nothing to read.')
@@ -58,8 +79,15 @@ if __name__ == '__main__':
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--max', type=int, default=150)
     ap.add_argument('--fresh-days', type=int, default=14)
+    ap.add_argument('--requests', action='store_true', help='also read rows waiting in radix_read_requests')
     a = ap.parse_args()
     ids = list(a.leads)
     if a.queued:
         ids += queued_needing_read(a.fresh_days, a.max)
-    sys.exit(run(list(dict.fromkeys(ids)), a.workers))
+    req_ids = []
+    if a.requests:
+        more, req_ids = take_requests(a.max)
+        ids += more
+    code = run(list(dict.fromkeys(ids)), a.workers)
+    mark_done(req_ids)
+    sys.exit(code)
