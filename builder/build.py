@@ -30,10 +30,11 @@ def styles_dir():
         return real, False
     return os.path.join(HERE, 'standin_styles'), True
 
-def pick_style(niche, version):
+def pick_style(niche, version, seed=None):
     d, standin = styles_dir()
     picker = os.path.join(d, 'pick.py')
-    out = subprocess.run([sys.executable, picker, niche or ''], capture_output=True, text=True, timeout=60, cwd=ROOT)
+    cmd = [sys.executable, picker, niche or 'local business'] + (['--seed', seed] if seed and not standin else [])
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=ROOT)
     ids = re.findall(r'[A-Za-z0-9_-]+', out.stdout)
     if len(ids) < 2: raise RuntimeError('style picker gave fewer than two styles: ' + (out.stdout + out.stderr)[:120])
     sid = ids[0] if version == 'a' else ids[1]
@@ -427,6 +428,119 @@ def render(F, st, css, c, imgs, logo, sid):
 <script data-site="{e(sid)}">{tracker}</script>
 </body></html>'''
 
+# ---------- render to job 4's markup (design/MARKUP.md) ----------
+B5_CSS = """
+/* builder extras (prefix b5- so a style update never fights them) */
+.b5-ticks{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:8px}
+.b5-ticks li{position:relative;padding-left:28px}
+.b5-ticks li::before{content:"";position:absolute;left:4px;top:.55em;width:11px;height:6px;border-left:2.5px solid var(--rx-accent-ink,currentColor);border-bottom:2.5px solid var(--rx-accent-ink,currentColor);transform:rotate(-45deg)}
+.b5-gal{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
+.b5-gal figure{margin:0}.b5-gal img{width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;display:block;border-radius:var(--rx-r-lg,8px)}
+.b5-callbar{display:none}
+img{max-width:100%}
+body{overflow-wrap:break-word}
+@media (max-width:760px){
+ .b5-gal{grid-template-columns:repeat(2,1fr)}
+ body.rx{padding-bottom:76px}
+ .b5-callbar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:50;justify-content:center;align-items:center;min-height:52px;border-radius:999px;background:var(--rx-accent);color:var(--rx-on-accent);font-weight:700;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+}
+"""
+
+def render_design(F, st, css, c, imgs, logo, sid):
+    sys.path.insert(0, os.path.join(ROOT, 'design'))
+    import brand as DB
+    try:
+        from preview import THEME_ICON, THEME_JS, SWITCH_JS
+    except Exception:
+        THEME_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>'
+        THEME_JS = "(function(){try{var t=localStorage.getItem('rx_theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}})()"
+        SWITCH_JS = "document.getElementById('rxTheme').addEventListener('click',function(){var d=document.documentElement,c=d.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'),n=c==='dark'?'light':'dark';d.setAttribute('data-theme',n);try{localStorage.setItem('rx_theme',n)}catch(e){}});"
+    lead = F.get('lead') or {}
+    name = clean_name(lead.get('name') or F.get('site_name') or F.get('title'))
+    phone_txt, phone_d = fmt_phone(lead.get('phone') or next(iter(F.get('phones') or []), ''))
+    if phone_d and phone_d not in FX.phone_set(F): phone_txt = phone_d = None
+    email = (F.get('emails') or [None])[0]
+    addr = lead.get('address'); city = lead.get('city')
+    if phone_d: cta, cta_label, cta_short = f'tel:+1{phone_d}', 'Call ' + phone_txt, 'Call us'
+    elif email: cta, cta_label, cta_short = f'mailto:{email}', 'Email us', 'Email us'
+    else: cta, cta_label, cta_short = '#contact', 'Visit us', 'Visit us'
+    maps = 'https://www.google.com/maps/search/?api=1&query=' + urllib.parse.quote(f'{name}, {addr}') if addr else None
+    hours = hours_rows(F)
+    social = [(SOC_NAMES.get(k, k.title()), k, v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')]
+    landscape = [i for i in imgs if i['w'] >= i['h']]
+    hero_img = (landscape or imgs or [None])[0]
+    rest = [i for i in imgs if i is not hero_img and i.get('kind') == 'img']
+    about_img = rest[0] if rest else None
+    gallery = [i for i in rest if i is not about_img]
+    gallery = gallery[:6] if len(gallery) >= 6 else gallery[:3] if len(gallery) >= 3 else []
+    bh = DB.brand_color(F)
+    css_all = css + (DB.brand_css(st, bh) if bh else '') + B5_CSS
+    def img(i, eager=False):
+        return f'<img src="{e(i["url"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" {"fetchpriority=high" if eager else "loading=lazy"} decoding="async">'
+    nav = []; parts = []
+    eyebrow = ' · '.join(x for x in [(lead.get('niche') or '').title(), city] if x)
+    parts.append(f'<section class="rx-hero{" rx-has-media" if hero_img else ""}" id="top" data-sec="hero"><div class="rx-wrap rx-hero-in"><div class="rx-hero-text">'
+                 + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h1>{e(c["headline"])}</h1>'
+                 + (f'<p class="rx-lead">{e(c["subhead"])}</p>' if c['subhead'] else '')
+                 + f'<div class="rx-actions"><a class="rx-btn rx-btn-primary" data-track="cta-hero" href="{e(cta)}">{e(cta_label)}</a>'
+                 + (f'<a class="rx-btn rx-btn-ghost" data-track="directions" href="{e(maps)}" target="_blank" rel="noopener">Get directions</a>' if maps else '')
+                 + '</div></div>' + (f'<figure class="rx-hero-media">{img(hero_img, True)}</figure>' if hero_img else '') + '</div></section>')
+    if c['services']:
+        nav.append(('services', 'Services'))
+        cards = ''.join(f'<article class="rx-svc"><h3>{e(x["name"])}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in c['services'])
+        parts.append(f'<section class="rx-services" id="services" data-sec="services"><div class="rx-wrap"><div class="rx-head"><p class="rx-eyebrow">What we do</p><h2>Services</h2></div><div class="rx-svc-grid">{cards}</div></div></section>')
+    if c['about']:
+        nav.append(('about', 'About'))
+        ticks = ('<ul class="b5-ticks">' + ''.join(f'<li>{e(h)}</li>' for h in c['highlights']) + '</ul>') if c['highlights'] else ''
+        parts.append(f'<section class="rx-about{" rx-has-media" if about_img else ""}" id="about" data-sec="about"><div class="rx-wrap rx-about-in"><div class="rx-about-text">'
+                     f'<p class="rx-eyebrow">About</p><h2>About {e(name)}</h2><p>{e(c["about"])}</p>{ticks}</div>'
+                     + (f'<figure class="rx-about-media">{img(about_img)}</figure>' if about_img else '') + '</div></section>')
+    if gallery:
+        nav.append(('gallery', 'Photos'))
+        parts.append(f'<section class="rx-services" id="gallery" data-sec="gallery"><div class="rx-wrap"><div class="rx-head"><p class="rx-eyebrow">Take a look</p><h2>Photos</h2></div>'
+                     f'<div class="b5-gal">' + ''.join(f'<figure>{img(i)}</figure>' for i in gallery) + '</div></div></section>')
+    rating = lead.get('rating'); nrev = lead.get('reviews')
+    if c['reviews'] or (rating and nrev):
+        rt = ''
+        if rating and nrev:
+            r = float(rating); stars = '\u2605' * int(round(r)) + '\u2606' * (5 - int(round(r)))
+            rt = f'<div class="rx-rating"><span class="rx-rating-num">{r:.1f}</span><span class="rx-stars" aria-label="{r:.1f} out of 5 stars">{stars}</span><span class="rx-rating-note">from {int(nrev):,} Google reviews</span></div>'
+        q = ''.join(f'<blockquote class="rx-quote">\u201c{e(x["quote"])}\u201d' + (f'<cite>{e(x["who"])}</cite>' if x.get('who') else '') + '</blockquote>' for x in c['reviews'])
+        parts.append(f'<section class="rx-proof" id="reviews" data-sec="proof"><div class="rx-wrap rx-proof-in">{rt}' + (f'<div class="rx-quotes">{q}</div>' if q else '') + '</div></section>')
+    if phone_d or addr or hours or email:
+        nav.append(('contact', 'Contact'))
+        tbl = ''.join(f'<tr><th>{e(d)}</th><td>{e(t)}</td></tr>' for d, t in hours)
+        parts.append('<section class="rx-contact" id="contact" data-sec="contact"><div class="rx-wrap rx-contact-in"><div class="rx-contact-main">'
+                     + '<p class="rx-eyebrow">Visit or call</p><h2>Get in touch</h2>'
+                     + (f'<a class="rx-phone" data-track="phone" href="tel:+1{phone_d}">{e(phone_txt)}</a>' if phone_d else '')
+                     + (f'<p class="rx-contact-line"><a data-track="address" href="{e(maps)}" target="_blank" rel="noopener">{e(addr)}</a></p>' if addr else '')
+                     + (f'<p class="rx-contact-line"><a data-track="email" href="mailto:{e(email)}">{e(email)}</a></p>' if email else '')
+                     + f'<div class="rx-actions"><a class="rx-btn rx-btn-primary" data-track="cta-contact" href="{e(cta)}">{e(cta_label)}</a>'
+                     + (f'<a class="rx-btn rx-btn-ghost" data-track="directions-contact" href="{e(maps)}" target="_blank" rel="noopener">Get directions</a>' if maps else '')
+                     + '</div></div>' + (f'<div class="rx-hours"><h3>Hours</h3><table>{tbl}</table></div>' if tbl else '') + '</div></section>')
+    soc = ''.join(f'<a data-track="link-{slug(k)}" href="{e(u)}" target="_blank" rel="noopener">{e(n)}</a>' for n, k, u in social)
+    navhtml = ''.join(f'<a data-track="nav-{k}" href="#{k}">{v}</a>' for k, v in nav)
+    logo_html = f'<img class="rx-logo" src="{e(logo)}" alt="">' if logo else ''
+    gcss = g(st, 'fonts.google_css', 'fonts.google', default='')
+    tracker = open(os.path.join(ROOT, 'tracker', 'tracker.js')).read().replace('</', '<\\/')
+    desc = c['subhead'] or F.get('description') or ''
+    og = f'<meta property="og:image" content="{e(hero_img["url"])}">' if hero_img else ''
+    title = name + ((' | ' + (lead.get('niche') or '').title() + ' in ' + city) if city and lead.get('niche') else '')
+    return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{e(title)}</title><meta name="description" content="{e(desc)}"><meta name="robots" content="noindex">'
+            f'<meta property="og:title" content="{e(name)}">{og}<meta name="rx-style" content="{e(st.get("id"))}">'
+            f'<script>{THEME_JS}</script>'
+            + (f'<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{e(gcss)}">' if gcss else '')
+            + f'<style>\n{css_all}</style></head><body class="rx">'
+            f'<header class="rx-header" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}<span>{e(name)}</span></a>'
+            f'<nav class="rx-nav">{navhtml}</nav><button class="rx-theme" id="rxTheme" type="button" data-track="theme-switch" aria-label="Switch light and dark">{THEME_ICON}</button>'
+            f'<a class="rx-btn rx-btn-primary" data-track="cta-top" href="{e(cta)}">{e(cta_short)}</a></div></header><main>'
+            + ''.join(parts) +
+            f'</main><footer class="rx-footer" data-sec="footer"><div class="rx-wrap rx-footer-in"><div class="rx-footer-name">{e(name)}</div>'
+            f'<nav class="rx-social">{soc}</nav><p class="rx-credit">Site preview by Williams &amp; Co\u2122</p></div></footer>'
+            f'<a class="b5-callbar" data-track="cta-callbar" href="{e(cta)}">{e(cta_label)}</a>'
+            f'<script>{SWITCH_JS}</script><script data-site="{e(sid)}">{tracker}</script></body></html>')
+
 LAYOUT = r'''*,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.65 var(--font-body);overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
@@ -515,11 +629,12 @@ p{margin:0 0 1em}
 '''
 
 MIN_WORDS_CHARS = 300
-REQUIRED = ['id="rxTheme"', 'data-sec="', 'data-track="', 'Site preview by Williams &amp; Co&trade;']
+REQUIRED = ['id="rxTheme"', 'data-sec="', 'data-track="']
 NOTICE = re.compile(r'data-rx-notice|this site (uses|records|tracks)|we (track|record|measure)|cookie|consent|being (tracked|recorded|measured)|privacy notice', re.I)
 
 def final_check(page, F, sid, C):
     probs = [f'missing {r}' for r in REQUIRED if r not in page]
+    if 'Site preview by Williams & Co\u2122' not in FX.visible_text(page): probs.append('missing footer line')
     if f'data-site="{sid}"' not in page: probs.append('tracker not tagged with site id')
     if 'radix-track' not in page: probs.append('tracker not inlined')
     vis = FX.visible_text(page)
@@ -555,12 +670,12 @@ def main():
         if own < MIN_WORDS_CHARS: raise RuntimeError(f'fact sheet too thin to build a real page: only {own} characters of the business\'s own words')
         if re.search(r'/404(\.html?)?$|not[-_ ]found', F.get('final_url') or '', re.I): raise RuntimeError('the business site read was a not-found page')
         sid = site_id(name, a.lead, a.version); detail['site_id'] = sid
-        st, css, standin = pick_style(lead.get('niche') or '', a.version); detail['style'] = st.get('id'); detail['standin_style'] = standin
+        st, css, standin = pick_style(lead.get('niche') or '', a.version, a.lead); detail['style'] = st.get('id'); detail['standin_style'] = standin
         C = FX.corpus(F)
         t1 = time.time(); c, info = copy_writer.write(F, a.version, C); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
         t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); logo, _ = gather_logo(F, sid, not a.no_upload)
         detail['images'] = len(imgs); detail['logo'] = bool(logo); detail['image_seconds'] = round(time.time() - t1, 1)
-        page = render(F, st, css, c, imgs, logo, sid)
+        page = (render if standin else render_design)(F, st, css, c, imgs, logo, sid)
         probs = final_check(page, F, sid, C)
         if probs: raise RuntimeError('facts check failed: ' + '; '.join(probs[:5]))
         detail['sections'] = re.findall(r'data-sec="([^"]+)"', page)

@@ -37,7 +37,7 @@ def run(shots, files):
                       const broken=[...document.images].filter(i=>i.complete&&i.naturalWidth===0).map(i=>i.src.slice(-50));
                       const wide=[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.right>d.clientWidth+1&&getComputedStyle(e).position!=='fixed'&&!e.closest('.rx-hero-overlay')}).slice(0,3).map(e=>e.tagName+'.'+e.className);
                       const bg=getComputedStyle(document.body).backgroundColor;
-                      const cb=document.querySelector('.rx-callbar');const cbv=cb?getComputedStyle(cb).display!=='none':false;
+                      const cb=document.querySelector('.rx-callbar,.b5-callbar');const cbv=cb?getComputedStyle(cb).display!=='none':false;
                       return {sw:d.scrollWidth,cw:d.clientWidth,broken,wide,bg,callbar:cbv,h:d.scrollHeight}}""")
                     tag = f'{vname}-{scheme}'
                     if info['sw'] > info['cw'] + 1: res['problems'].append(f'{tag}: sideways scroll {info["sw"]}>{info["cw"]} {info["wide"]}')
