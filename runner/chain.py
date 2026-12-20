@@ -155,7 +155,7 @@ def chain(J, times):
             set_job(job_id, status='checking')
             rc, out, err, sec = cmd(['python3', cpath, '--lead', lead_id, '--version', v, '--file', f], env={'RX_SITE_ID': sid})
             times[f'check_{v}{attempt}'] = sec
-            try: verdict = json.loads(last_line(out))
+            try: verdict = json.loads((out.strip().splitlines() or ['{}'])[-1])
             except Exception: verdict = {'pass': False, 'score': 0, 'problems': [f'checker gave no JSON: {last_line(err or out)}']}
             ok = rc == 0 and verdict.get('pass') is True
             log(lead_id, f'check_{v}', ok, {'attempt': attempt, 'seconds': sec, 'score': verdict.get('score'), 'problems': verdict.get('problems', [])[:12]}, job_id)

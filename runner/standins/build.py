@@ -27,7 +27,7 @@ accents = [c for c in [hexcol(x.get('bg')) for x in brand.get('buttons') or []] 
 acc = (accents[0] if accents else '#2f6bff') if A.version == 'a' else (accents[1] if len(accents) > 1 else '#0f766e')
 what = ' '.join(x for x in [(L.get('niche') or '').strip().capitalize(), ('in ' + L['city']) if L.get('city') else ''] if x)
 links = {k: v for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')}
-if L.get('website', '').startswith('http') and F.get('status') != 'failed': links.setdefault('current site', L['website'])
+if (L.get('website') or '').startswith('http') and F.get('status') != 'failed': links.setdefault('current site', L['website'])
 sheet = {'site_id': os.environ.get('RX_SITE_ID') or f'standin-{A.version}', 'name': name, 'headline': name,
          'tagline': (F.get('description') or what or '')[:220], 'about': F.get('description') or '',
          'phone': phone, 'email': (F.get('emails') or [None])[0], 'address': L.get('address'),
@@ -36,4 +36,9 @@ sheet = {'site_id': os.environ.get('RX_SITE_ID') or f'standin-{A.version}', 'nam
 tmp = tempfile.NamedTemporaryFile('w', suffix='.json', delete=False); json.dump(sheet, tmp); tmp.close()
 r = subprocess.run(['python3', os.path.join(os.path.dirname(__file__), '..', '..', 'template', 'make_site.py'), tmp.name, A.out], capture_output=True, text=True)
 if r.returncode: print('template failed: ' + (r.stderr.strip().splitlines() or ['?'])[-1], file=sys.stderr); sys.exit(4)
+# The template always writes phone/email links; drop any that came out empty (missing fact = leave it out).
+h = open(A.out, encoding='utf-8').read()
+h = re.sub(r'<a data-track="(?:phone|email)" href="(?:tel|mailto):">\s*</a>(?:<br>)?', '', h)
+h = re.sub(r'<p>(?:<br>)+', '<p>', h)
+open(A.out, 'w', encoding='utf-8').write(h)
 print(r.stdout.strip())
