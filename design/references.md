@@ -1,9 +1,9 @@
-# Reference sites: proposed, not yet approved by Connor
+# Reference sites: chosen by Claude (job 4)
 
 Picked Dec 20, 2026 to cover the biggest groups in `lead_engine_leads` (health care and dental, restaurants and bakeries,
 salons and med spas, trades, professional offices, landscaping, tattoo and barber). They are studied for how they are built:
 spacing, type, color, section order, how fast they get to the phone number. Nothing is copied: no words, photos, logos or exact layouts.
-When Connor approves or swaps one, only the styles listed beside it change.
+Connor did not supply these and does not need to approve them (Dec 20, 2026): the reference list is Claude's call. Claude swaps weak ones on its own; swapping one changes only the styles listed beside it. If Connor ever sends his own references, they replace these.
 
 | # | Site | Kind | What it does well | Feeds style |
 |---|---|---|---|---|

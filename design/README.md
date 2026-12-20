@@ -16,7 +16,7 @@ Gallery: https://radix-styles.vercel.app
 | `test_pick.py` | Tests `pick.py` on the 20 most common lead types and 21 more → `pick-test.md` |
 | `check_previews.py` | Opens every preview in Chrome at PC and phone size, light and dark: axe-core contrast, sideways scroll, theme switch, screenshots → `preview-check.md` |
 | `make_styles.py` | The one place styles are defined. Edit here, run it, commit the files it writes. |
-| `references.md` | Proposed reference sites, waiting on Connor |
+| `references.md` | Reference sites, chosen by Claude (no approval needed) |
 
 Adding a style: add a dict to `S` in `make_styles.py` (pick existing pattern variants or add one), run it, then run `contrast.py` and `test_pick.py`.
 Push to `main` and the "Design gallery" workflow re-checks everything and republishes the gallery.
