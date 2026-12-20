@@ -72,8 +72,9 @@
     var foot = d.querySelector('footer,[data-sec=footer]');
     if (foot && !foot.querySelector('[data-rx-privacy]')) {
       var a = d.createElement('a'); a.setAttribute('data-rx-privacy', ''); a.href = PRIV; a.target = '_blank'; a.rel = 'noopener';
-      a.textContent = 'How this preview is measured'; a.style.cssText = 'display:inline-block;margin-top:8px;font-size:12px;opacity:.7;color:inherit';
-      foot.appendChild(a);
+      a.textContent = 'How this preview is measured'; a.style.cssText = 'display:block;margin-top:6px;font-size:12px;opacity:.7;color:inherit';
+      var line = [].slice.call(foot.querySelectorAll('*')).filter(function (e) { return !e.children.length && /Site preview by/.test(e.textContent || ''); })[0];
+      (line && line.parentNode ? line.parentNode : foot).appendChild(a);
     }
     if (ls('rx_ok')) return;
     var b = d.createElement('div'); b.setAttribute('data-rx-disclosure', ''); b.setAttribute('role', 'note');
