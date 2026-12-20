@@ -21,7 +21,10 @@ def clean_name(n):
     return n
 
 def site_id(name, lead_id, version):
-    return f"{slug(name)}-{re.sub(r'[^a-z0-9]', '', lead_id.lower())[:6] or 'lead00'}-{version}"
+    """Must match runner/chain.py site_id() exactly (the runner and checker work it out the same way)."""
+    s = re.sub(r'[^a-z0-9]+', '-', (name or 'site').lower()).strip('-')
+    s = s[:60].rstrip('-') or 'site'
+    return f"{s}-{re.sub(r'[^a-z0-9]', '', lead_id.lower())[:6]}-{version}"
 
 # ---------- styles (job 4's design/ when present, else stand-ins) ----------
 def styles_dir():
@@ -245,17 +248,22 @@ def gather_logo(F, sid, do_upload):
             b, ct = fetch(u, 3_000_000)
             if u.lower().split('?')[0].endswith('.svg') or 'svg' in ct:
                 if b'<script' in b.lower(): continue
-                return (upload(f'{sid}/logo.svg', b, 'image/svg+xml') if do_upload else u), None
+                return (upload(f'{sid}/logo.svg', b, 'image/svg+xml') if do_upload else u), u
             from PIL import Image
             im = Image.open(io.BytesIO(b)); w, h = im.size
             if w < 60 or h < 24 or (w <= 200 and h <= 200 and abs(w - h) < 10 and w < 120): continue
             o = io.BytesIO(); im.convert('RGBA').save(o, 'PNG')
-            return (upload(f'{sid}/logo.png', o.getvalue(), 'image/png') if do_upload else u), (w, h)
+            return (upload(f'{sid}/logo.png', o.getvalue(), 'image/png') if do_upload else u), u
         except Exception:
             continue
     return None, None
 
 # ---------- page ----------
+def google_listing(F):
+    """Directions link: only the business's own Google listing from the fact sheet, never a made-up search link."""
+    v = (F.get('social') or {}).get('google listing')
+    return v if isinstance(v, str) and v.startswith('http') else None
+
 def fmt_phone(p):
     d = FX.digits(p)
     if len(d) == 11 and d[0] == '1': d = d[1:]
@@ -287,7 +295,7 @@ def hours_rows(F):
 SOC_NAMES = {'facebook': 'Facebook', 'instagram': 'Instagram', 'tiktok': 'TikTok', 'linkedin': 'LinkedIn', 'yelp': 'Yelp',
              'youtube': 'YouTube', 'x': 'X', 'pinterest': 'Pinterest', 'nextdoor': 'Nextdoor', 'google listing': 'Google'}
 
-def render(F, st, css, c, imgs, logo, sid):
+def render(F, st, css, c, imgs, logo, sid, logo_orig=None):
     lead = F.get('lead') or {}
     name = clean_name(lead.get('name') or F.get('site_name') or F.get('title'))
     phone_txt, phone_d = fmt_phone(lead.get('phone') or next(iter(F.get('phones') or []), ''))
@@ -297,7 +305,7 @@ def render(F, st, css, c, imgs, logo, sid):
     if phone_d: cta_href, cta_label, cta_track = f'tel:+1{phone_d}', 'Call ' + phone_txt, 'cta-call'
     elif email: cta_href, cta_label, cta_track = f'mailto:{email}', 'Email us', 'cta-email'
     else: cta_href, cta_label, cta_track = '#visit', 'Visit us', 'cta-visit'
-    maps = 'https://www.google.com/maps/search/?api=1&query=' + urllib.parse.quote(f'{name}, {addr}') if addr else None
+    maps = google_listing(F)
     social = [(SOC_NAMES.get(k, k.title()), v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')]
     hours = hours_rows(F)
     sec = st.get('sections') or {}
@@ -334,13 +342,13 @@ def render(F, st, css, c, imgs, logo, sid):
     gal_kind = g(sec, 'gallery', default='grid'); gal_kind = gal_kind if gal_kind in ('grid', 'mosaic') else 'grid'
 
     def img_tag(i, cls, eager=False, sizes='100vw'):
-        return (f'<img class="{cls}" src="{e(i["url"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" '
+        return (f'<img class="{cls}" src="{e(i["url"])}" data-orig="{e(i["src"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" '
                 f'{"fetchpriority=high" if eager else "loading=lazy"} decoding="async">')
 
     cta_btn = lambda track, extra='': f'<a class="rx-btn {extra}" data-track="{track}" href="{e(cta_href)}">{e(cta_label)}</a>'
     dir_btn = f'<a class="rx-btn rx-ghost" data-track="directions" href="{e(maps)}" target="_blank" rel="noopener">Get directions</a>' if maps else ''
 
-    brand_html = (f'<img class="rx-logo" src="{e(logo)}" alt="{e(name)}" height="40">' if logo else f'<span class="rx-name">{e(name)}</span>')
+    brand_html = (f'<img class="rx-logo" src="{e(logo)}" data-orig="{e(logo_orig or logo)}" alt="{e(name)}" height="40">' if logo else f'<span class="rx-name">{e(name)}</span>')
     head_nav = ''.join(f'<a data-track="nav-{k}" href="#{k}">{lbl}</a>' for k, lbl in nav)
     header = f'''<header class="rx-head" data-sec="header"><div class="rx-w rx-bar">
 <a class="rx-brand" data-track="brand" href="#top">{brand_html}</a>
@@ -388,7 +396,7 @@ def render(F, st, css, c, imgs, logo, sid):
         hrs = ''.join(f'<tr><th>{e(d)}</th><td>{e(t)}</td></tr>' for d, t in hours)
         hrs = f'<div><h3>Hours</h3><table class="rx-hours">{hrs}</table></div>' if hrs else ''
         lines = []
-        if addr: lines.append(f'<p><a data-track="address" href="{e(maps)}" target="_blank" rel="noopener">{e(addr)}</a></p>')
+        if addr: lines.append(f'<p><a data-track="address" href="{e(maps)}" target="_blank" rel="noopener">{e(addr)}</a></p>' if maps else f'<p>{e(addr)}</p>')
         if phone_d: lines.append(f'<p><a data-track="phone" href="tel:+1{phone_d}">{e(phone_txt)}</a></p>')
         if email: lines.append(f'<p><a data-track="email" href="mailto:{e(email)}">{e(email)}</a></p>')
         soc = ''.join(f'<a data-track="social-{slug(n)}" href="{e(u)}" target="_blank" rel="noopener">{e(n)}</a>' for n, u in social)
@@ -438,15 +446,20 @@ B5_CSS = """
 .b5-gal figure{margin:0}.b5-gal img{width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;display:block;border-radius:var(--rx-r-lg,8px)}
 .b5-callbar{display:none}
 img{max-width:100%}
+.b5-name{min-width:0}
 body{overflow-wrap:break-word}
 @media (max-width:760px){
  .b5-gal{grid-template-columns:repeat(2,1fr)}
  body.rx{padding-bottom:76px}
+ .b5-name{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.15;font-size:clamp(15px,4.4vw,19px)}
+ .rx-header .rx-btn{display:none}
  .b5-callbar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:50;justify-content:center;align-items:center;min-height:52px;border-radius:999px;background:var(--rx-accent);color:var(--rx-on-accent);font-weight:700;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 }
 """
 
-def render_design(F, st, css, c, imgs, logo, sid):
+HERO_MIN_W, ABOUT_MIN_W, GAL_MIN_W = 1240, 760, 520
+
+def render_design(F, st, css, c, imgs, logo, sid, logo_orig=None):
     sys.path.insert(0, os.path.join(ROOT, 'design'))
     import brand as DB
     try:
@@ -464,19 +477,19 @@ def render_design(F, st, css, c, imgs, logo, sid):
     if phone_d: cta, cta_label, cta_short = f'tel:+1{phone_d}', 'Call ' + phone_txt, 'Call us'
     elif email: cta, cta_label, cta_short = f'mailto:{email}', 'Email us', 'Email us'
     else: cta, cta_label, cta_short = '#contact', 'Visit us', 'Visit us'
-    maps = 'https://www.google.com/maps/search/?api=1&query=' + urllib.parse.quote(f'{name}, {addr}') if addr else None
+    maps = google_listing(F)
     hours = hours_rows(F)
     social = [(SOC_NAMES.get(k, k.title()), k, v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')]
-    landscape = [i for i in imgs if i['w'] >= i['h']]
-    hero_img = (landscape or imgs or [None])[0]
-    rest = [i for i in imgs if i is not hero_img and i.get('kind') == 'img']
-    about_img = rest[0] if rest else None
+    # sharp enough for where it is shown (checker: 0.9x on PC, 1.4x on phone)
+    hero_img = next((i for i in imgs if i['w'] >= i['h'] and i['w'] >= HERO_MIN_W), None)
+    rest = [i for i in imgs if i is not hero_img and i.get('kind') == 'img' and i['w'] >= GAL_MIN_W]
+    about_img = next((i for i in rest if i['w'] >= ABOUT_MIN_W), None)
     gallery = [i for i in rest if i is not about_img]
     gallery = gallery[:6] if len(gallery) >= 6 else gallery[:3] if len(gallery) >= 3 else []
     bh = DB.brand_color(F)
     css_all = css + (DB.brand_css(st, bh) if bh else '') + B5_CSS
     def img(i, eager=False):
-        return f'<img src="{e(i["url"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" {"fetchpriority=high" if eager else "loading=lazy"} decoding="async">'
+        return f'<img src="{e(i["url"])}" data-orig="{e(i["src"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" {"fetchpriority=high" if eager else "loading=lazy"} decoding="async">'
     nav = []; parts = []
     eyebrow = ' · '.join(x for x in [(lead.get('niche') or '').title(), city] if x)
     parts.append(f'<section class="rx-hero{" rx-has-media" if hero_img else ""}" id="top" data-sec="hero"><div class="rx-wrap rx-hero-in"><div class="rx-hero-text">'
@@ -513,14 +526,14 @@ def render_design(F, st, css, c, imgs, logo, sid):
         parts.append('<section class="rx-contact" id="contact" data-sec="contact"><div class="rx-wrap rx-contact-in"><div class="rx-contact-main">'
                      + '<p class="rx-eyebrow">Visit or call</p><h2>Get in touch</h2>'
                      + (f'<a class="rx-phone" data-track="phone" href="tel:+1{phone_d}">{e(phone_txt)}</a>' if phone_d else '')
-                     + (f'<p class="rx-contact-line"><a data-track="address" href="{e(maps)}" target="_blank" rel="noopener">{e(addr)}</a></p>' if addr else '')
+                     + ((f'<p class="rx-contact-line"><a data-track="address" href="{e(maps)}" target="_blank" rel="noopener">{e(addr)}</a></p>' if maps else f'<p class="rx-contact-line">{e(addr)}</p>') if addr else '')
                      + (f'<p class="rx-contact-line"><a data-track="email" href="mailto:{e(email)}">{e(email)}</a></p>' if email else '')
                      + f'<div class="rx-actions"><a class="rx-btn rx-btn-primary" data-track="cta-contact" href="{e(cta)}">{e(cta_label)}</a>'
                      + (f'<a class="rx-btn rx-btn-ghost" data-track="directions-contact" href="{e(maps)}" target="_blank" rel="noopener">Get directions</a>' if maps else '')
                      + '</div></div>' + (f'<div class="rx-hours"><h3>Hours</h3><table>{tbl}</table></div>' if tbl else '') + '</div></section>')
     soc = ''.join(f'<a data-track="link-{slug(k)}" href="{e(u)}" target="_blank" rel="noopener">{e(n)}</a>' for n, k, u in social)
     navhtml = ''.join(f'<a data-track="nav-{k}" href="#{k}">{v}</a>' for k, v in nav)
-    logo_html = f'<img class="rx-logo" src="{e(logo)}" alt="">' if logo else ''
+    logo_html = f'<img class="rx-logo" src="{e(logo)}" data-orig="{e(logo_orig or logo)}" alt="">' if logo else ''
     gcss = g(st, 'fonts.google_css', 'fonts.google', default='')
     tracker = open(os.path.join(ROOT, 'tracker', 'tracker.js')).read().replace('</', '<\\/')
     desc = c['subhead'] or F.get('description') or ''
@@ -532,7 +545,7 @@ def render_design(F, st, css, c, imgs, logo, sid):
             f'<script>{THEME_JS}</script>'
             + (f'<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{e(gcss)}">' if gcss else '')
             + f'<style>\n{css_all}</style></head><body class="rx">'
-            f'<header class="rx-header" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}<span>{e(name)}</span></a>'
+            f'<header class="rx-header" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}<span class="b5-name">{e(name)}</span></a>'
             f'<nav class="rx-nav">{navhtml}</nav><button class="rx-theme" id="rxTheme" type="button" data-track="theme-switch" aria-label="Switch light and dark">{THEME_ICON}</button>'
             f'<a class="rx-btn rx-btn-primary" data-track="cta-top" href="{e(cta)}">{e(cta_short)}</a></div></header><main>'
             + ''.join(parts) +
@@ -669,13 +682,13 @@ def main():
         own = sum(len(x) for p in F.get('pages') or [] for x in (p.get('text') or []) + [h.get('t') or '' for h in p.get('headings') or []])
         if own < MIN_WORDS_CHARS: raise RuntimeError(f'fact sheet too thin to build a real page: only {own} characters of the business\'s own words')
         if re.search(r'/404(\.html?)?$|not[-_ ]found', F.get('final_url') or '', re.I): raise RuntimeError('the business site read was a not-found page')
-        sid = site_id(name, a.lead, a.version); detail['site_id'] = sid
+        sid = site_id(lead.get('name') or F.get('site_name'), a.lead, a.version); detail['site_id'] = sid
         st, css, standin = pick_style(lead.get('niche') or '', a.version, a.lead); detail['style'] = st.get('id'); detail['standin_style'] = standin
         C = FX.corpus(F)
         t1 = time.time(); c, info = copy_writer.write(F, a.version, C); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
-        t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); logo, _ = gather_logo(F, sid, not a.no_upload)
+        t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
         detail['images'] = len(imgs); detail['logo'] = bool(logo); detail['image_seconds'] = round(time.time() - t1, 1)
-        page = (render if standin else render_design)(F, st, css, c, imgs, logo, sid)
+        page = (render if standin else render_design)(F, st, css, c, imgs, logo, sid, logo_orig)
         probs = final_check(page, F, sid, C)
         if probs: raise RuntimeError('facts check failed: ' + '; '.join(probs[:5]))
         detail['sections'] = re.findall(r'data-sec="([^"]+)"', page)
