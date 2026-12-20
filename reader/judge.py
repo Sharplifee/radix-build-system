@@ -39,6 +39,12 @@ CHAINS = [
 ]
 
 
+# Hosted booking, ordering and site-builder addresses that many unrelated businesses share.
+HOSTED = (r'facebook|instagram|linktr|google|yelp|square\.site|squareup|wixsite|godaddysites|business\.site|weebly|order\.online|'
+          r'doordash|toasttab|clover|vagaro|booksy|glossgenius|styleseat|fresha|myshopify|carrd\.co|mindbody|schedulicity|setmore|'
+          r'acuityscheduling|calendly|beacons\.ai|taplink|linkin\.bio|wordpress\.com|blogspot|squarespace\.com|ueniweb|yolasite|site123|jimdo')
+
+
 def chain_check(lead):
     """Returns {'is_chain': bool, 'maybe': bool, 'reasons': [...]}. Only is_chain=True means skip."""
     name = norm_name(lead.get('name'))
@@ -51,14 +57,14 @@ def chain_check(lead):
             break
     site = lead.get('website') or ''
     h = host(site)
-    if h and not re.search(r'facebook|instagram|linktr|google|yelp|square\.site|wixsite|godaddysites|business\.site', h):
+    if h and not re.search(HOSTED, h):
         try:
             n = api('/rest/v1/lead_engine_leads?select=id&website=ilike.*' + h.replace('*', '') + '*&limit=20') or []
-            if len(n) >= 3:
+            if len(n) >= 6:
                 reasons.append(f'{len(n)} leads share the web address {h}')
                 strong = True
-            elif len(n) == 2:
-                reasons.append(f'2 leads share the web address {h}')
+            elif len(n) >= 2:
+                reasons.append(f'{len(n)} leads share the web address {h}: likely one practice or group listed more than once; build it once')
                 weak = True
         except Exception:
             pass
