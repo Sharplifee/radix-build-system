@@ -1,0 +1,259 @@
+// radix-app: the only thing the Radix app page talks to (Job 1, App connection). Dec 20, 2026.
+// The page has no login and holds no key, so this function is deliberately narrow: a fixed list of named actions,
+// only on the Radix tables, with size limits and a per-caller rate limit. POST { action, device?, ...args } -> JSON.
+//   state       { since? }                      rows of the shared record changed since a cursor
+//   move        { moves:[{lead_id,place,day,deal,at}] }   last write wins per lead (by the device's clock)
+//   queue_build { lead_id, at? }                adds a 'queued' row to radix_build_jobs (one open job per lead)
+//   builds      { lead_ids:[...] } | { recent:true }   build status and both links
+//   lead_media  { lead_id }                     short-lived links to saved screenshots, plus the record's social links
+//   visits      { site? | lead_id? | now:true } passes through to job 7's radix-insights (calm "not connected" if absent)
+//   log         { events:[{kind,lead_id?,detail?,at?}] }  the app's own event log, into radix_events
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+const SB = Deno.env.get("SUPABASE_URL")!.replace(/\/$/, "");
+const KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const H = { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Max-Age": "86400" };
+const J = (o: unknown, code = 200) => new Response(JSON.stringify(o), { status: code, headers: { ...CORS, "Content-Type": "application/json" } });
+
+const PLACES = new Set(["lead", "queued", "inbuild", "ready", "sent", "followup", "offer", "closed", "lost"]);
+const OPEN = ["queued", "reading", "building", "checking"];
+const ID = /^[A-Za-z0-9_\-]{3,100}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_BODY = 400_000, MAX_DEAL = 40_000, MAX_MOVES = 300, MAX_IDS = 800, MAX_LOG = 100;
+
+// Rate limit per caller (per IP, per running instance): 300 calls a minute, 40 build requests a minute.
+const hits = new Map<string, number[]>();
+function limited(key: string, max: number) {
+  const now = Date.now(), a = (hits.get(key) || []).filter((t) => now - t < 60_000);
+  a.push(now); hits.set(key, a); if (hits.size > 5000) hits.clear();
+  return a.length > max;
+}
+
+async function db(path: string, init: RequestInit = {}) {
+  const r = await fetch(`${SB}/rest/v1/${path}`, { ...init, headers: { ...H, ...(init.headers || {}) } });
+  const t = await r.text();
+  let body: unknown = null; try { body = t ? JSON.parse(t) : null; } catch { body = t; }
+  return { ok: r.ok, status: r.status, body: body as any };
+}
+const inList = (ids: string[]) => `in.(${ids.map((i) => `"${i}"`).join(",")})`;
+
+async function event(kind: string, lead_id: string | null, detail: unknown) {
+  await db("radix_events", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ kind, lead_id, detail }) }).catch(() => {});
+}
+async function buildLog(lead_id: string | null, step: string, ok: boolean, detail: unknown) {
+  await db("radix_build_log", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ lead_id, job: "app", step, ok, detail }) }).catch(() => {});
+}
+async function leadsExist(ids: string[]) {
+  const out = new Set<string>();
+  for (let i = 0; i < ids.length; i += 150) {
+    const r = await db(`lead_engine_leads?select=id&id=${inList(ids.slice(i, i + 150))}`);
+    if (r.ok) for (const x of r.body) out.add(x.id);
+  }
+  return out;
+}
+const isCalifornia = (addr: string | null) => !!addr && /(,\s*CA\b(\s+\d{5})?|California)/.test(addr);
+
+async function sign(bucket: string, path: string, secs = 900) {
+  const r = await fetch(`${SB}/storage/v1/object/sign/${bucket}/${path}`, { method: "POST", headers: H, body: JSON.stringify({ expiresIn: secs }) });
+  if (!r.ok) return null;
+  const j = await r.json().catch(() => null);
+  return j && j.signedURL ? `${SB}/storage/v1${j.signedURL}` : null;
+}
+async function listDir(bucket: string, prefix: string) {
+  const r = await fetch(`${SB}/storage/v1/object/list/${bucket}`, { method: "POST", headers: H, body: JSON.stringify({ prefix, limit: 100 }) });
+  if (!r.ok) return [] as string[];
+  const j = await r.json().catch(() => []);
+  return (j || []).map((o: any) => o.name as string);
+}
+const pickUrl = (v: any): string | null => {
+  if (!v) return null;
+  if (typeof v === "string") return v;
+  if (typeof v === "object") return v.u || v.url || v.f || null;
+  return null;
+};
+function social(rec: any) {
+  const s = (rec && rec.social) || {}, out: Record<string, string> = {};
+  const fb = s.fb, ig = s.ig;
+  const fbu = pickUrl(fb) || (fb && typeof fb === "object" && fb.h ? "https://www.facebook.com/" + fb.h : null);
+  const igu = pickUrl(ig) || (ig && typeof ig === "object" && ig.h ? "https://www.instagram.com/" + ig.h + "/" : null);
+  if (fbu) out.fb = /^https?:/.test(fbu) ? fbu : "https://www.facebook.com/" + fbu;
+  if (igu) out.ig = /^https?:/.test(igu) ? igu : "https://www.instagram.com/" + igu.replace(/^@/, "") + "/";
+  const w = rec && rec.website;
+  if (w && /facebook\.com/i.test(w) && !out.fb) out.fb = w;
+  if (w && /instagram\.com/i.test(w) && !out.ig) out.ig = w;
+  return out;
+}
+
+async function insightsCall(body: unknown) {
+  try {
+    const r = await fetch(`${SB}/functions/v1/radix-insights`, { method: "POST", headers: H, body: JSON.stringify(body) });
+    if (r.status === 404) return { connected: false };
+    const t = await r.text();
+    if (!r.ok) return { connected: false, error: `radix-insights answered ${r.status}` };
+    try { return { connected: true, ...JSON.parse(t) }; } catch { return { connected: false, error: "radix-insights gave no JSON" }; }
+  } catch (e) { return { connected: false, error: String(e).slice(0, 200) }; }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+  if (req.method !== "POST") return J({ error: "POST only" }, 405);
+  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "anon";
+  const raw = await req.text();
+  if (raw.length > MAX_BODY) return J({ error: "too big" }, 413);
+  let a: any; try { a = JSON.parse(raw); } catch { return J({ error: "bad json" }, 400); }
+  const action = String(a.action || ""), device = String(a.device || "").slice(0, 60) || null;
+  if (limited(ip, 300)) return J({ error: "slow down" }, 429);
+  const t0 = Date.now();
+  try {
+    switch (action) {
+      case "state": {
+        const since = typeof a.since === "string" && !isNaN(Date.parse(a.since)) ? a.since : "1970-01-01T00:00:00Z";
+        const rows: any[] = [];
+        if (Array.isArray(a.lead_ids)) {
+          const ids = a.lead_ids.map(String).filter((x: string) => ID.test(x)).slice(0, MAX_IDS);
+          for (let i = 0; i < ids.length; i += 150) {
+            const r = await db(`radix_app_state?select=lead_id,place,day,deal,at,device,updated_at&lead_id=${inList(ids.slice(i, i + 150))}`);
+            if (!r.ok) return J({ error: "state read failed", status: r.status }, 502);
+            rows.push(...r.body);
+          }
+          return J({ ok: true, rows, cursor: since, server_now: new Date().toISOString() });
+        }
+        let off = 0;
+        for (;;) {
+          const r = await db(`radix_app_state?select=lead_id,place,day,deal,at,device,updated_at&updated_at=gt.${encodeURIComponent(since)}&order=updated_at.asc&limit=1000&offset=${off}`);
+          if (!r.ok) return J({ error: "state read failed", status: r.status }, 502);
+          rows.push(...r.body); if (r.body.length < 1000 || rows.length >= 20000) break; off += 1000;
+        }
+        const cursor = rows.length ? rows[rows.length - 1].updated_at : since;
+        return J({ ok: true, rows, cursor, server_now: new Date().toISOString() });
+      }
+      case "move": {
+        const moves: any[] = Array.isArray(a.moves) ? a.moves : a.lead_id ? [a] : [];
+        if (!moves.length) return J({ error: "no moves" }, 400);
+        if (moves.length > MAX_MOVES) return J({ error: `at most ${MAX_MOVES} moves a call` }, 400);
+        const clean: any[] = [], bad: any[] = [];
+        for (const m of moves) {
+          const id = String(m.lead_id || ""), place = String(m.place || ""), at = Number(m.at);
+          const day = m.day ? String(m.day) : null, deal = m.deal ?? null;
+          if (!ID.test(id) || !PLACES.has(place) || !Number.isFinite(at) || at <= 0 || (day && !DAY.test(day))) { bad.push({ lead_id: id, why: "bad fields" }); continue; }
+          if (deal !== null && (typeof deal !== "object" || JSON.stringify(deal).length > MAX_DEAL)) { bad.push({ lead_id: id, why: "deal too big" }); continue; }
+          clean.push({ lead_id: id, place, day, deal, at: Math.round(at), device });
+        }
+        const exist = await leadsExist([...new Set(clean.map((m) => m.lead_id))]);
+        const real = clean.filter((m) => exist.has(m.lead_id));
+        clean.filter((m) => !exist.has(m.lead_id)).forEach((m) => bad.push({ lead_id: m.lead_id, why: "unknown lead" }));
+        let taken: any[] = [];
+        if (real.length) {
+          const r = await db("rpc/radix_app_put", { method: "POST", body: JSON.stringify({ rows: real }) });
+          if (!r.ok) return J({ error: "save failed", status: r.status, detail: String(JSON.stringify(r.body)).slice(0, 300) }, 502);
+          taken = r.body || [];
+        }
+        const tk = new Set(taken.map((x: any) => x.lead_id));
+        await event("app.move", real.length === 1 ? real[0].lead_id : null, { device, sent: moves.length, taken: taken.length, older: real.filter((m) => !tk.has(m.lead_id)).map((m) => m.lead_id).slice(0, 50), rejected: bad.slice(0, 50), places: real.slice(0, 50).map((m) => [m.lead_id, m.place, m.day]), ms: Date.now() - t0 });
+        return J({ ok: true, taken: taken.map((x: any) => ({ lead_id: x.lead_id, at: x.at, updated_at: x.updated_at })), older: real.filter((m) => !tk.has(m.lead_id)).map((m) => m.lead_id), rejected: bad });
+      }
+      case "queue_build": {
+        if (limited(ip + ":qb", 40)) return J({ error: "slow down" }, 429);
+        const id = String(a.lead_id || "");
+        if (!ID.test(id)) return J({ error: "bad lead_id" }, 400);
+        const lr = await db(`lead_engine_leads?select=id,name,address&id=eq.${encodeURIComponent(id)}`);
+        if (!lr.ok || !lr.body.length) return J({ error: "unknown lead" }, 404);
+        if (isCalifornia(lr.body[0].address)) {
+          await buildLog(id, "queue_build", false, { skipped: "california", device });
+          await event("app.queue_build", id, { device, skipped: "california" });
+          return J({ ok: false, skipped: "california" });
+        }
+        const open = await db(`radix_build_jobs?select=id,lead_id,status,requested_at&lead_id=eq.${encodeURIComponent(id)}&status=${inList(OPEN)}&limit=1`);
+        if (open.ok && open.body.length) {
+          await event("app.queue_build", id, { device, already: open.body[0].id });
+          return J({ ok: true, already: true, job: open.body[0] });
+        }
+        const ins = await db("radix_build_jobs", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ lead_id: id, status: "queued" }) });
+        if (!ins.ok) {
+          // the one-open-job rule can race another device: read the open job back
+          const again = await db(`radix_build_jobs?select=id,lead_id,status,requested_at&lead_id=eq.${encodeURIComponent(id)}&status=${inList(OPEN)}&limit=1`);
+          if (again.ok && again.body.length) return J({ ok: true, already: true, job: again.body[0] });
+          await buildLog(id, "queue_build", false, { status: ins.status, error: ins.body, device });
+          await event("app.error", id, { action: "queue_build", status: ins.status, error: ins.body });
+          return J({ error: "could not add the build", status: ins.status }, 502);
+        }
+        const job = ins.body[0];
+        await buildLog(id, "queue_build", true, { job: job.id, device, ms: Date.now() - t0 });
+        await event("app.queue_build", id, { device, job: job.id });
+        return J({ ok: true, job });
+      }
+      case "builds": {
+        let jobs: any[] = [];
+        if (a.recent) {
+          const since = new Date(Date.now() - 7 * 864e5).toISOString();
+          const r = await db(`radix_build_jobs?select=id,lead_id,status,requested_at,started_at,finished_at,error,site_a,site_b,link_a,link_b,attempts,step_at&status=in.(published,failed)&finished_at=gt.${since}&order=finished_at.desc&limit=40`);
+          if (!r.ok) return J({ ok: true, connected: false, jobs: {} });
+          jobs = r.body;
+        } else {
+          const ids = (Array.isArray(a.lead_ids) ? a.lead_ids : []).map(String).filter((x: string) => ID.test(x)).slice(0, MAX_IDS);
+          if (!ids.length) return J({ ok: true, connected: true, jobs: {} });
+          for (let i = 0; i < ids.length; i += 150) {
+            const r = await db(`radix_build_jobs?select=id,lead_id,status,requested_at,started_at,finished_at,error,site_a,site_b,link_a,link_b,attempts,step_at&lead_id=${inList(ids.slice(i, i + 150))}&order=requested_at.desc&limit=2000`);
+            if (!r.ok) return J({ ok: true, connected: false, jobs: {}, note: `build table answered ${r.status}` });
+            jobs.push(...r.body);
+          }
+        }
+        const latest: Record<string, any> = {};
+        for (const j of jobs) if (!latest[j.lead_id] || Date.parse(j.requested_at) > Date.parse(latest[j.lead_id].requested_at)) latest[j.lead_id] = j;
+        // links can also come from the publisher's own record
+        const need = Object.values(latest).filter((j: any) => j.status === "published" && (!j.link_a || !j.link_b)).map((j: any) => j.lead_id);
+        if (need.length) {
+          const s = await db(`radix_sites?select=site_id,lead_id,version,url&lead_id=${inList(need)}`);
+          if (s.ok) for (const x of s.body) { const j = latest[x.lead_id]; if (!j) continue; if (x.version === "a" && !j.link_a) { j.link_a = x.url; j.site_a = j.site_a || x.site_id; } if (x.version === "b" && !j.link_b) { j.link_b = x.url; j.site_b = j.site_b || x.site_id; } }
+        }
+        let names: Record<string, string> = {};
+        if (a.recent && Object.keys(latest).length) {
+          const n = await db(`lead_engine_leads?select=id,name&id=${inList(Object.keys(latest))}`);
+          if (n.ok) names = Object.fromEntries(n.body.map((x: any) => [x.id, x.name]));
+        }
+        return J({ ok: true, connected: true, jobs: latest, names });
+      }
+      case "lead_media": {
+        const id = String(a.lead_id || "");
+        if (!ID.test(id)) return J({ error: "bad lead_id" }, 400);
+        const lr = await db(`lead_engine_leads?select=id,website,social,screenshot_path&id=eq.${encodeURIComponent(id)}`);
+        if (!lr.ok || !lr.body.length) return J({ error: "unknown lead" }, 404);
+        const rec = lr.body[0];
+        const out: any = { ok: true, lead_id: id, website: rec.website || null, social: social(rec), current: null, current_phone: null, built: {} };
+        const files = await listDir("radix-reads", id + "/");
+        const has = (n: string) => files.includes(n);
+        if (has("home-desktop.jpg")) out.current = await sign("radix-reads", `${id}/home-desktop.jpg`);
+        if (has("home-phone.jpg")) out.current_phone = await sign("radix-reads", `${id}/home-phone.jpg`);
+        if (!out.current && rec.screenshot_path) out.current = await sign("lead-engine", rec.screenshot_path);
+        for (const v of ["a", "b"]) for (const k of ["pc", "phone"]) if (has(`built-${v}-${k}.jpg`)) out.built[`${v}_${k}`] = await sign("radix-reads", `${id}/built-${v}-${k}.jpg`);
+        out.expires_in = 900;
+        return J(out);
+      }
+      case "visits": {
+        const q: any = {};
+        if (a.now) q.now = true;
+        if (typeof a.site === "string" && ID.test(a.site)) q.site = a.site;
+        if (typeof a.lead_id === "string" && ID.test(a.lead_id)) q.lead_id = a.lead_id;
+        if (!Object.keys(q).length) return J({ error: "say site, lead_id or now" }, 400);
+        return J({ ok: true, ...(await insightsCall(q)) });
+      }
+      case "log": {
+        const ev = (Array.isArray(a.events) ? a.events : []).slice(0, MAX_LOG).map((e: any) => ({
+          kind: "app." + String(e.kind || "note").replace(/[^a-z0-9_.]/gi, "").slice(0, 40),
+          lead_id: e.lead_id && ID.test(String(e.lead_id)) ? String(e.lead_id) : null,
+          at: e.at && !isNaN(Date.parse(e.at)) ? e.at : new Date().toISOString(),
+          detail: { ...(typeof e.detail === "object" && e.detail ? e.detail : { v: String(e.detail ?? "").slice(0, 400) }), device },
+        })).filter((e: any) => JSON.stringify(e.detail).length < 4000);
+        if (!ev.length) return J({ ok: true, saved: 0 });
+        const r = await db("radix_events", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(ev) });
+        return J({ ok: r.ok, saved: r.ok ? ev.length : 0 });
+      }
+      default:
+        return J({ error: "unknown action" }, 400);
+    }
+  } catch (e) {
+    await event("app.error", null, { action, error: String(e).slice(0, 400), device });
+    return J({ error: "server error" }, 500);
+  }
+});
