@@ -1,0 +1,24 @@
+name: Checker proof run
+# Job 6 (Checker). Builds a and b for the given leads, checks both, then breaks the first good page on purpose 20 ways.
+# The runner (job 2) calls checker/check.py itself; this workflow is only for proving and re-testing the checker.
+on:
+  workflow_dispatch:
+    inputs:
+      lead_ids: { description: 'Lead ids, separated by spaces', required: true }
+      save: { description: 'Write results to radix_site_checks (yes/no)', required: false, default: 'yes' }
+env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}' }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q playwright==1.49.1 && python3 -m playwright install --with-deps chromium >/dev/null
+      - name: Check real leads
+        run: python3 checker/tests/run_real.py ${{ inputs.lead_ids }} --out /tmp/rx-check $([ "${{ inputs.save }}" = "no" ] && echo --no-save)
+      - name: Broken copies of the first good page
+        run: |
+          f=$(python3 -c "import json;r=[x for x in json.load(open('/tmp/rx-check/summary.json'))['rows'] if x.get('pass')];print(r[0]['lead']+' '+'/tmp/rx-check/'+r[0]['site_id']+'.html' if r else '')")
+          if [ -n "$f" ]; then set -- $f; python3 checker/tests/break_copies.py --lead "$1" --file "$2" --out /tmp/rx-broken; else echo "no passing page to break"; fi
