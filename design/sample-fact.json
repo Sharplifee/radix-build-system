@@ -1,0 +1,61 @@
+{
+  "_note": "Made-up business used only to preview the Radix styles. Nothing here is real. Same simple shape as template/demo-fact.json plus rating and images.",
+  "site_id": "style-preview",
+  "name": "Juniper & Main (sample)",
+  "type": "local business",
+  "type_label": "Sample shop",
+  "city": "Anytown, UT",
+  "headline": "Good work, done close to home",
+  "tagline": "A made-up shop used to preview each Radix style. Swap in any real fact sheet and the layout follows.",
+  "cta_label": "Call us",
+  "phone": "(801) 555-0100",
+  "email": "hello@example.com",
+  "address": "100 N Main St, Anytown, UT 84000",
+  "about": "This sample shows how an About section reads in each style: a few plain sentences about who the business is, how long it has been around, and what it cares about. Real pages only ever use words from the business's own fact sheet.",
+  "services": [
+    {
+      "name": "First service",
+      "desc": "One or two short lines about what the customer gets."
+    },
+    {
+      "name": "Second service",
+      "desc": "Kept brief so the section stays easy to scan on a phone."
+    },
+    {
+      "name": "Third service",
+      "desc": "Prices only appear when the business publishes them.",
+      "price": "From $45"
+    },
+    {
+      "name": "Fourth service",
+      "desc": "A fourth card shows how the grid wraps."
+    }
+  ],
+  "hours": [
+    [
+      "Mon to Fri",
+      "8:00 AM to 6:00 PM"
+    ],
+    [
+      "Saturday",
+      "9:00 AM to 3:00 PM"
+    ],
+    [
+      "Sunday",
+      "Closed"
+    ]
+  ],
+  "rating": 4.8,
+  "reviews": 212,
+  "links": {
+    "instagram": "https://example.com/instagram",
+    "facebook": "https://example.com/facebook"
+  },
+  "brand": {
+    "accent": ""
+  },
+  "images": {
+    "hero": "sample:hero",
+    "about": "sample:about"
+  }
+}

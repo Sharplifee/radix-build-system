@@ -1,0 +1,176 @@
+{
+  "id": "editorial-studio",
+  "name": "Editorial studio",
+  "family": "editorial",
+  "mood": "Magazine layout: grotesk type, thin rules, numbered sections, a wide photo. Sharp and creative.",
+  "fits": [
+    "photographer",
+    "tattoo shop",
+    "hair salon",
+    "barber shop",
+    "restaurant",
+    "clothing boutique",
+    "software development",
+    "marketing agency",
+    "videographer",
+    "architect",
+    "coffee shop",
+    "brewery",
+    "winery",
+    "art gallery",
+    "jewelry store",
+    "event venue",
+    "wedding venue",
+    "dance studio",
+    "local business",
+    "auto detailing",
+    "gym",
+    "nail salon",
+    "bakery"
+  ],
+  "best_for": [
+    "photographer",
+    "tattoo shop",
+    "hair salon",
+    "barber shop",
+    "restaurant",
+    "clothing boutique",
+    "software development",
+    "marketing agency",
+    "videographer",
+    "architect",
+    "coffee shop",
+    "brewery",
+    "winery",
+    "art gallery",
+    "jewelry store",
+    "event venue",
+    "wedding venue",
+    "dance studio"
+  ],
+  "fonts": {
+    "heading": {
+      "family": "Space Grotesk",
+      "stack": "'Space Grotesk',system-ui,sans-serif",
+      "weight": 600
+    },
+    "body": {
+      "family": "Space Grotesk",
+      "stack": "'Space Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif",
+      "weight": 400
+    },
+    "google_css": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600&display=swap"
+  },
+  "headings": {
+    "weight": 600,
+    "tracking": "-0.03em",
+    "case": "none"
+  },
+  "type_px": {
+    "phone": {
+      "h1": 42,
+      "h2": 30,
+      "h3": 20,
+      "body": 16,
+      "small": 13
+    },
+    "pc": {
+      "h1": 84,
+      "h2": 48,
+      "h3": 22,
+      "body": 18,
+      "small": 14
+    }
+  },
+  "breakpoints_px": {
+    "phone": 375,
+    "pc": 1280,
+    "stack_below": 820
+  },
+  "spacing_px": [
+    4,
+    8,
+    12,
+    20,
+    32,
+    60,
+    112
+  ],
+  "radius_px": {
+    "lg": 0,
+    "sm": 0,
+    "btn": 0
+  },
+  "shadow": "none",
+  "colors": {
+    "light": {
+      "bg": "#f4f1ea",
+      "surface": "#ebe6db",
+      "surface2": "#e1dacb",
+      "text": "#141414",
+      "muted": "#4f4b44",
+      "line": "#141414",
+      "accent": "#2a4bd7",
+      "on_accent": "#ffffff",
+      "accent_ink": "#2442c2",
+      "hero_bg": "#f4f1ea",
+      "hero_text": "#141414",
+      "hero_muted": "#4f4b44",
+      "footer_bg": "#141414",
+      "footer_text": "#f4f1ea",
+      "footer_muted": "#c2bcae"
+    },
+    "dark": {
+      "bg": "#121212",
+      "surface": "#1b1b1b",
+      "surface2": "#242424",
+      "text": "#f1ede4",
+      "muted": "#b3ad9f",
+      "line": "#f1ede4",
+      "accent": "#8ea2ff",
+      "on_accent": "#0d0d0d",
+      "accent_ink": "#a6b6ff",
+      "hero_bg": "#121212",
+      "hero_text": "#f1ede4",
+      "hero_muted": "#b3ad9f",
+      "footer_bg": "#000000",
+      "footer_text": "#f1ede4",
+      "footer_muted": "#b3ad9f"
+    }
+  },
+  "buttons": {
+    "primary": "background accent, text on_accent, radius radius_px.btn, min height 48px",
+    "ghost": "transparent, text color, 2px line border"
+  },
+  "brand": {
+    "strength": "full",
+    "how": "design/brand.py: takes the fact sheet's own color, keeps its hue, and moves its lightness until button text and link text pass 4.5:1 in light and dark. 'full' keeps the saturation."
+  },
+  "patterns": {
+    "hero": {
+      "variant": "big-type",
+      "looks_like": "oversized headline, panoramic photo under it"
+    },
+    "services": {
+      "variant": "list",
+      "looks_like": "numbered rows with thin rules"
+    },
+    "about": {
+      "variant": "narrow",
+      "looks_like": "single readable column, optional wide photo"
+    },
+    "proof": {
+      "variant": "big-number",
+      "looks_like": "huge star rating with review count"
+    },
+    "contact": {
+      "variant": "two-col",
+      "looks_like": "phone and address left, hours right"
+    },
+    "footer": {
+      "variant": "simple",
+      "looks_like": "one line, credit on the right"
+    }
+  },
+  "markup": "design/MARKUP.md"
+}

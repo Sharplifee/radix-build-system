@@ -1,0 +1,174 @@
+{
+  "id": "warm-local",
+  "name": "Warm and local",
+  "family": "warm",
+  "mood": "Cream paper, a friendly serif and a baked-clay accent. The corner shop everyone in town knows.",
+  "fits": [
+    "restaurant",
+    "bakery",
+    "cafe",
+    "coffee shop",
+    "florist",
+    "local business",
+    "ice cream",
+    "deli",
+    "pizza",
+    "food truck",
+    "bookstore",
+    "gift shop",
+    "clothing boutique",
+    "farm",
+    "catering",
+    "pet grooming",
+    "quilt shop",
+    "craft store",
+    "daycare",
+    "barber shop",
+    "landscaping"
+  ],
+  "best_for": [
+    "restaurant",
+    "bakery",
+    "cafe",
+    "coffee shop",
+    "florist",
+    "local business",
+    "ice cream",
+    "deli",
+    "pizza",
+    "food truck",
+    "bookstore",
+    "gift shop",
+    "clothing boutique",
+    "farm",
+    "catering",
+    "pet grooming",
+    "quilt shop",
+    "craft store"
+  ],
+  "fonts": {
+    "heading": {
+      "family": "Fraunces",
+      "stack": "Fraunces,Georgia,'Times New Roman',serif",
+      "weight": 600
+    },
+    "body": {
+      "family": "Nunito Sans",
+      "stack": "'Nunito Sans',system-ui,-apple-system,'Segoe UI',sans-serif",
+      "weight": 400
+    },
+    "google_css": "https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Nunito+Sans:wght@400;600&display=swap"
+  },
+  "headings": {
+    "weight": 600,
+    "tracking": "-0.01em",
+    "case": "none"
+  },
+  "type_px": {
+    "phone": {
+      "h1": 38,
+      "h2": 28,
+      "h3": 20,
+      "body": 17,
+      "small": 14
+    },
+    "pc": {
+      "h1": 62,
+      "h2": 40,
+      "h3": 22,
+      "body": 18,
+      "small": 15
+    }
+  },
+  "breakpoints_px": {
+    "phone": 375,
+    "pc": 1280,
+    "stack_below": 820
+  },
+  "spacing_px": [
+    4,
+    8,
+    14,
+    22,
+    34,
+    60,
+    104
+  ],
+  "radius_px": {
+    "lg": 22,
+    "sm": 14,
+    "btn": 14
+  },
+  "shadow": "0 2px 0 rgba(60,35,15,.06),0 12px 30px rgba(60,35,15,.08)",
+  "colors": {
+    "light": {
+      "bg": "#fbf6ee",
+      "surface": "#f3e9da",
+      "surface2": "#ecdcc4",
+      "text": "#2b1d12",
+      "muted": "#5e4a3a",
+      "line": "#e4d5bf",
+      "accent": "#a8461f",
+      "on_accent": "#ffffff",
+      "accent_ink": "#9a3f1b",
+      "hero_bg": "#fbf6ee",
+      "hero_text": "#2b1d12",
+      "hero_muted": "#5e4a3a",
+      "footer_bg": "#2b1d12",
+      "footer_text": "#fbf6ee",
+      "footer_muted": "#d9c7b0"
+    },
+    "dark": {
+      "bg": "#1c140e",
+      "surface": "#261b13",
+      "surface2": "#31241a",
+      "text": "#f6ecdf",
+      "muted": "#c9b6a0",
+      "line": "#3b2c20",
+      "accent": "#e48a5c",
+      "on_accent": "#1c0f07",
+      "accent_ink": "#f0a27a",
+      "hero_bg": "#1c140e",
+      "hero_text": "#f6ecdf",
+      "hero_muted": "#c9b6a0",
+      "footer_bg": "#140e09",
+      "footer_text": "#f6ecdf",
+      "footer_muted": "#c9b6a0"
+    }
+  },
+  "buttons": {
+    "primary": "background accent, text on_accent, radius radius_px.btn, min height 48px",
+    "ghost": "transparent, text color, 2px line border"
+  },
+  "brand": {
+    "strength": "full",
+    "how": "design/brand.py: takes the fact sheet's own color, keeps its hue, and moves its lightness until button text and link text pass 4.5:1 in light and dark. 'full' keeps the saturation."
+  },
+  "patterns": {
+    "hero": {
+      "variant": "centered",
+      "looks_like": "centered text, wide rounded photo under it"
+    },
+    "services": {
+      "variant": "list",
+      "looks_like": "numbered rows with thin rules"
+    },
+    "about": {
+      "variant": "narrow",
+      "looks_like": "single readable column, optional wide photo"
+    },
+    "proof": {
+      "variant": "band",
+      "looks_like": "accent-colored band with the rating"
+    },
+    "contact": {
+      "variant": "card",
+      "looks_like": "everything in one rounded card"
+    },
+    "footer": {
+      "variant": "dark-bar",
+      "looks_like": "dark bar, credit under a thin rule"
+    }
+  },
+  "markup": "design/MARKUP.md"
+}

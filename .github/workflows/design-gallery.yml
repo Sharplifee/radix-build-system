@@ -1,0 +1,31 @@
+name: Design gallery
+# Job 4 (design standard). Rebuilds the style files, runs the readability and pick tests, opens every preview in Chrome
+# at PC and phone size in light and dark, then publishes the gallery to radix-styles.vercel.app.
+on:
+  push:
+    branches: [main]
+    paths: ['design/**', '.github/workflows/design-gallery.yml']
+  workflow_dispatch:
+jobs:
+  gallery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Style files are up to date
+        run: python3 design/make_styles.py && git diff --exit-code -- design/styles design/index.json
+      - name: Readability check (WCAG contrast, light and dark, 12 brand colors)
+        run: python3 design/contrast.py
+      - name: pick.py across the common business types
+        run: python3 design/test_pick.py
+      - name: Build previews and gallery
+        run: python3 design/preview.py --out design/dist
+      - run: pip install -q playwright && python3 -m playwright install --with-deps chromium >/dev/null && npm i --no-save --silent axe-core@4
+      - name: Open every preview (PC and phone, light and dark), axe contrast rule, sideways scroll, theme switch
+        run: python3 design/check_previews.py design/dist shots node_modules/axe-core/axe.min.js --report preview-check.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: design-screenshots, path: 'shots/*.jpg', retention-days: 30 }
+      - name: Publish gallery
+        env: { VERCEL_TOKEN: '${{ secrets.VERCEL_TOKEN }}' }
+        run: python3 runner/deploy_web.py design/dist radix-styles

@@ -1,0 +1,195 @@
+{
+  "id": "clean-bright",
+  "name": "Clean and bright",
+  "family": "clean",
+  "mood": "Airy, white, calm blue. Feels clinical in the good way: clean, safe, easy to book.",
+  "fits": [
+    "health care",
+    "dentist",
+    "orthodontist",
+    "chiropractor",
+    "physical therapy",
+    "optometrist",
+    "doctor",
+    "clinic",
+    "pediatric",
+    "pharmacy",
+    "veterinarian",
+    "daycare",
+    "insurance agency",
+    "accountant",
+    "financial service",
+    "software development",
+    "cleaning service",
+    "plumber",
+    "hvac",
+    "electrician",
+    "garage door",
+    "pest control",
+    "pool service",
+    "window cleaning",
+    "moving company",
+    "solar",
+    "med spa",
+    "auto repair",
+    "auto body shop",
+    "massage therapy",
+    "real estate service",
+    "real estate agent",
+    "local business"
+  ],
+  "best_for": [
+    "health care",
+    "dentist",
+    "orthodontist",
+    "chiropractor",
+    "physical therapy",
+    "optometrist",
+    "doctor",
+    "clinic",
+    "pediatric",
+    "pharmacy",
+    "veterinarian",
+    "daycare",
+    "insurance agency",
+    "accountant",
+    "financial service",
+    "software development",
+    "cleaning service",
+    "plumber",
+    "hvac",
+    "electrician",
+    "garage door",
+    "pest control",
+    "pool service",
+    "window cleaning",
+    "moving company",
+    "solar",
+    "med spa"
+  ],
+  "fonts": {
+    "heading": {
+      "family": "Plus Jakarta Sans",
+      "stack": "'Plus Jakarta Sans',Inter,system-ui,sans-serif",
+      "weight": 700
+    },
+    "body": {
+      "family": "Inter",
+      "stack": "Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif",
+      "weight": 400
+    },
+    "google_css": "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@700&family=Inter:wght@400;600&display=swap"
+  },
+  "headings": {
+    "weight": 700,
+    "tracking": "-0.02em",
+    "case": "none"
+  },
+  "type_px": {
+    "phone": {
+      "h1": 36,
+      "h2": 27,
+      "h3": 19,
+      "body": 16,
+      "small": 14
+    },
+    "pc": {
+      "h1": 58,
+      "h2": 38,
+      "h3": 21,
+      "body": 18,
+      "small": 15
+    }
+  },
+  "breakpoints_px": {
+    "phone": 375,
+    "pc": 1280,
+    "stack_below": 820
+  },
+  "spacing_px": [
+    4,
+    8,
+    12,
+    20,
+    32,
+    56,
+    96
+  ],
+  "radius_px": {
+    "lg": 18,
+    "sm": 12,
+    "btn": 999
+  },
+  "shadow": "0 1px 2px rgba(16,24,40,.05),0 8px 24px rgba(16,24,40,.07)",
+  "colors": {
+    "light": {
+      "bg": "#ffffff",
+      "surface": "#f4f7fb",
+      "surface2": "#e8f0fb",
+      "text": "#101828",
+      "muted": "#475467",
+      "line": "#e4e9f0",
+      "accent": "#1d5fd6",
+      "on_accent": "#ffffff",
+      "accent_ink": "#1a56c2",
+      "hero_bg": "#f4f7fb",
+      "hero_text": "#101828",
+      "hero_muted": "#475467",
+      "footer_bg": "#f4f7fb",
+      "footer_text": "#101828",
+      "footer_muted": "#475467"
+    },
+    "dark": {
+      "bg": "#0b1220",
+      "surface": "#111a2c",
+      "surface2": "#16223a",
+      "text": "#eef2f8",
+      "muted": "#a3b0c2",
+      "line": "#22304a",
+      "accent": "#5b95f5",
+      "on_accent": "#06101f",
+      "accent_ink": "#8ab4ff",
+      "hero_bg": "#111a2c",
+      "hero_text": "#eef2f8",
+      "hero_muted": "#a3b0c2",
+      "footer_bg": "#0e1626",
+      "footer_text": "#eef2f8",
+      "footer_muted": "#a3b0c2"
+    }
+  },
+  "buttons": {
+    "primary": "background accent, text on_accent, radius radius_px.btn, min height 48px",
+    "ghost": "transparent, text color, 2px line border"
+  },
+  "brand": {
+    "strength": "full",
+    "how": "design/brand.py: takes the fact sheet's own color, keeps its hue, and moves its lightness until button text and link text pass 4.5:1 in light and dark. 'full' keeps the saturation."
+  },
+  "patterns": {
+    "hero": {
+      "variant": "split",
+      "looks_like": "text left, photo right (photo drops below on phones)"
+    },
+    "services": {
+      "variant": "cards",
+      "looks_like": "grid of soft cards with an accent bar"
+    },
+    "about": {
+      "variant": "split-media",
+      "looks_like": "photo beside text"
+    },
+    "proof": {
+      "variant": "big-number",
+      "looks_like": "huge star rating with review count"
+    },
+    "contact": {
+      "variant": "two-col",
+      "looks_like": "phone and address left, hours right"
+    },
+    "footer": {
+      "variant": "simple",
+      "looks_like": "one line, credit on the right"
+    }
+  },
+  "markup": "design/MARKUP.md"
+}
