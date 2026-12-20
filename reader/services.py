@@ -22,6 +22,10 @@ def good_name(t):
         return False
     if re.search(r'@|https?:|\d{3}[\s.-]\d{3}[\s.-]\d{4}|copyright|©', t.lower()):
         return False
+    if re.match(r'(please|submit|call|click|request|contact|email|visit|see|view|get|book|learn|order|sign|join|follow|enter|use|save|buy|shop now)\b', t.lower()):
+        return False
+    if re.search(r'\b(of|for|to|the|a|an|and|with|or|in|on|at|from|by|is|are)$', t.lower()):
+        return False
     return True
 
 

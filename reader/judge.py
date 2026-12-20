@@ -5,7 +5,7 @@ from .common import api, norm_name, host
 
 # Big companies, chains and franchises. Matched against the normalised business name.
 CHAINS = [
-    "mcdonald", "starbucks", "subway", "walmart", "intermountain health", "intermountain medical", "target store", "costco", "home depot", "lowe s", "great clips", "sport clips",
+    "mcdonald", "ruth s chris", "morton s", "fleming s", "texas de brazil", "fogo de chao", "p f chang", "starbucks", "subway", "walmart", "intermountain health", "intermountain medical", "target store", "costco", "home depot", "lowe s", "great clips", "sport clips",
     "supercuts", "fantastic sams", "cost cutters", "jiffy lube", "h r block", "jackson hewitt", "liberty tax", "state farm",
     "allstate", "farmers insurance", "american family insurance", "edward jones", "re max", "remax", "keller williams",
     "coldwell banker", "century 21", "berkshire hathaway", "exp realty", "chick fil a", "wendy s", "taco bell", "papa john",

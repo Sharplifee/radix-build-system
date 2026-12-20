@@ -104,13 +104,16 @@ def from_record(lead):
     prof = lead.get('profile') or {}
     emails = [e for e in (prof.get('emails') or []) + ((prof.get('card') or {}).get('emails') or []) if isinstance(e, str) and '@' in e]
     about = prof.get('about') if isinstance(prof.get('about'), str) else None
+    about_sentence = about if about and (len(about) > 70 or re.search(r'[.!]\s', about)) else None
+    cats = [] if about_sentence else [x.strip() for x in (about or '').split(',') if x.strip()][:6]
     btype = lead.get('niche') if lead.get('niche') and lead.get('niche') not in ('local business',) else None
-    if not btype and about:
-        btype = about.split(',')[0].strip()
+    if not btype and cats:
+        btype = cats[0]
     return {
-        'business': {'name': lead.get('name'), 'type': btype, 'categories': [x.strip() for x in (about or '').split(',') if x.strip()][:6],
+        'business': {'name': lead.get('name'), 'type': btype, 'categories': cats,
                      'address': lead.get('address'), 'city': lead.get('city'), 'rating': float(lead['rating']) if lead.get('rating') else None,
                      'reviews': lead.get('reviews'), 'maps_url': lead.get('maps_url')},
+        'about_text': [about_sentence] if about_sentence else [],
         'phones': [p for p in [digits10(lead.get('phone'))] if p],
         'emails': sorted(set(e.lower() for e in emails))[:4],
         'social': social_from_record(lead),

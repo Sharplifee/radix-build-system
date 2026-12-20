@@ -94,6 +94,10 @@ def read_website(lead_id, site, browser, base):
                     raise SiteRefused('blocked', f'site refused automated visit (HTTP {st}, "{d["title"][:60]}")')
                 if (st and st >= 500) or st == 404:
                     raise SiteRefused('dead', f'home page answered HTTP {st}')
+                if len(d['bodyText']) < 80 and not d['imgs']:
+                    p.wait_for_timeout(5000)  # slow script-built pages: look again before calling it empty
+                    d = p.evaluate(JS_PAGE)
+                    head = (d['title'] + ' ' + d['bodyText'][:1500]).lower()
                 if re.search(PARKED_RX, head) or (len(d['bodyText']) < 80 and not d['imgs']):
                     raise SiteRefused('dead', 'parked, for sale, expired or empty page')
             return d
@@ -103,7 +107,8 @@ def read_website(lead_id, site, browser, base):
             raise
         except Exception as e:
             msg = str(e)
-            kind = 'dead' if re.search(r'ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_ADDRESS|ERR_SSL|ERR_CERT|Timeout|ERR_TIMED_OUT|ERR_EMPTY_RESPONSE|ERR_TOO_MANY_REDIRECTS', msg) else 'dead'
+            # A dropped or reset connection is how some sites refuse automated visitors; DNS/refused/cert/timeouts mean dead.
+            kind = 'blocked' if re.search(r'ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_HTTP2_PROTOCOL_ERROR|ERR_CONNECTION_CLOSED', msg) else 'dead'
             raise SiteRefused(kind, msg.split('\n')[0][:200])
         pages.append(home)
         h0 = host(home['url'])
@@ -189,7 +194,11 @@ def read_website(lead_id, site, browser, base):
             ld_addr = ', '.join(x for x in [a.get('streetAddress'), a.get('addressLocality'), a.get('addressRegion')] if x)
             break
     sorted_imgs, best, dropped, counts = sort_images(list(imgs.values()), home.get('ogImage'), sorted({b for pg in pages for b in pg['bgs']}), logo)
+    loc_links = {a['href'] for pg in pages for a in pg['links'] if re.search(r'/locations?/[a-z0-9-]+|/restaurants?/[a-z0-9-]+/|/stores?/[a-z0-9-]+', a['href'], re.I) and host(a['href']) == h0}
+    franchise = any(re.search(r'franchis(e|ing) (opportunit|info)|own a franchise|become a franchisee|franchise with us', (a['t'] + ' ' + a['href']).lower()) for pg in pages for a in pg['links'])
+    finder = any(re.search(r'find a (location|restaurant|store|clinic|office)|all locations|location finder|store locator', (a['t'] + ' ' + a['href']).lower()) for pg in pages for a in pg['links'])
     f = {
+        'chain_signals': {'franchise_link': franchise, 'location_finder': finder, 'location_pages': len(loc_links)},
         'final_url': home['url'], 'title': home['title'], 'description': home['desc'], 'site_name': home['ogSite'], 'nav': home['nav'],
         'platform': platform, 'generator': home['generator'], 'has_phone_layout_tag': home['viewport'],
         'copyright_year': max(years) if years else None, 'logo': logo, 'icon': home['icon'], 'og_image': home['ogImage'], 'brand': home['css'],
@@ -244,6 +253,12 @@ def read(lead_id, browser):
             status, site_note = 'dead', str(e)[:200]
             log(lead_id, 'site_failed', False, {'url': site, 'error': str(e)[:200]})
 
+    cs = f.get('chain_signals') or {}
+    if not skip['skip'] and (cs.get('franchise_link') or cs.get('location_pages', 0) >= 5 or (cs.get('location_finder') and cs.get('location_pages', 0) >= 2)):
+        chain['is_chain'] = True
+        chain['reasons'].append(f"its own site shows a chain: franchise link {cs.get('franchise_link')}, location finder {cs.get('location_finder')}, {cs.get('location_pages')} location pages")
+        skip = {'skip': True, 'reason': 'chain or franchise'}
+
     # Social page: when the business has no usable website of its own.
     social_page = None
     if status not in ('ok', 'skipped'):
@@ -272,6 +287,8 @@ def read(lead_id, browser):
     if listing and not biz.get('address'):
         biz['address'] = listing.get('address')
     f['business'] = biz
+    if not f['about_text'] and rec.get('about_text'):
+        f['about_text'] = rec['about_text']
     f['phones'] = list(dict.fromkeys((f.get('phones') or []) + rec['phones'] + ([listing['phone']] if listing and listing.get('phone') else [])))[:4]
     f['emails'] = list(dict.fromkeys((f.get('emails') or []) + rec['emails'] + ([listing['email'].lower()] if listing and listing.get('email') else [])))[:4]
     f['social'] = {**rec['social'], **(f.get('social') or {})}

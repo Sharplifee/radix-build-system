@@ -44,6 +44,10 @@ def read_social(ctx, lead_id, url):
     if kind == 'facebook':
         about = re.sub(r'^[\d,.]+[KkMm]?\s+likes?\s*·?\s*[\d,.]*[KkMm]?\s*(talking about this)?\.?\s*', '', about).strip()
         about = re.sub(r'^[\d,.]+[KkMm]?\s+(people )?(like|follow) this\.?\s*', '', about).strip()
+        nm = re.escape((name or '').strip())
+        if nm:
+            about = re.sub(r'^' + nm + r'\.\s*', '', about).strip()
+        about = re.sub(r'^([\d,.]+[KkMm]?\s+(followers|likes|were here|talking about this)\s*[·.]?\s*)+', '', about, flags=re.I).strip()
     else:
         m = re.search(r'Followers?,.*?Posts?\s*-\s*(.*)$', about)
         about = ''
