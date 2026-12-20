@@ -1,0 +1,6 @@
+/* stand-in style: warm-editorial. All looks come from variables set by the builder. */
+.rx-btn{border-radius:var(--radius);letter-spacing:.02em}
+h1,h2,h3{font-weight:500;letter-spacing:-.01em}
+h1{font-style:normal}
+.rx-eyebrow{font-family:var(--font-head);font-style:italic;font-size:18px;color:var(--accent-ink)}
+.rx-list li{border-bottom:1px solid var(--line)}
