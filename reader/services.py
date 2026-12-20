@@ -22,6 +22,14 @@ def good_name(t):
         return False
     if re.search(r'@|https?:|\d{3}[\s.-]\d{3}[\s.-]\d{4}|copyright|©', t.lower()):
         return False
+    if not re.search(r'[A-Za-z]{3}', t):
+        return False
+    if re.search(r'privacy|cookie|policy|terms of|accessib|all rights|choices', t.lower()):
+        return False
+    if t.isupper() and len(words) >= 3:
+        return False
+    if re.match(r'(benefits? of|what|how|why|when|where|who|estimated|rate based|off|save|discount|starting|price range|special offer|coupon)\b', t.lower()):
+        return False
     if re.match(r'(please|submit|call|click|request|contact|email|visit|see|view|get|book|learn|order|sign|join|follow|enter|use|save|buy|shop now)\b', t.lower()):
         return False
     if re.search(r'\b(of|for|to|the|a|an|and|with|or|in|on|at|from|by|is|are)$', t.lower()):

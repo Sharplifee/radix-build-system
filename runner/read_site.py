@@ -14,7 +14,7 @@ Usage: read_site.py <lead_id> [<lead_id> ...]     Needs SUPABASE_URL and SUPABAS
 import os, sys, re, json, time, urllib.parse, collections
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from playwright.sync_api import sync_playwright
-from reader.common import api, log, host, digits10, PHONE_RX, EMAIL_RX, BAD_EMAIL, READER_VERSION, UA_DESKTOP, UA_PHONE, store_image
+from reader.common import name_overlap, norm_name, api, log, host, digits10, PHONE_RX, EMAIL_RX, BAD_EMAIL, READER_VERSION, UA_DESKTOP, UA_PHONE, store_image
 from reader.hours import ld_hours
 from reader.images import sort_images
 from reader.services import extract as extract_services
@@ -152,7 +152,8 @@ def read_website(lead_id, site, browser, base):
     for pg in pages:
         for m in re.finditer(r'((?:' + DAYS + r')(?:\s*(?:-|–|to|through|&|,)\s*' + DAYS + r')?\s*:?\s*(?:closed|by appointment|\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:-|–|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?))', pg['bodyText'], re.I):
             s = re.sub(r'\s+', ' ', m.group(1)).strip()
-            if s.lower() not in [x.lower() for x in hours]:
+            key = re.sub(r'[^a-z0-9]', '', s.lower().replace('am', '').replace('pm', ''))
+            if key not in [re.sub(r'[^a-z0-9]', '', x.lower().replace('am', '').replace('pm', '')) for x in hours]:
                 hours.append(s)
     ld = []
     [walk_ld(pg['ld'], ld) for pg in pages]
@@ -176,7 +177,7 @@ def read_website(lead_id, site, browser, base):
     logo = next((i['src'] for i in home['imgs'] if re.search('logo', (i['src'] + ' ' + i['alt'] + ' ' + i['cls']), re.I)), None) or next((i['src'] for i in home['imgs'] if i['inHeader']), None)
     years = [int(y) for y in re.findall(r'(?:©|&copy;|copyright)\s*(?:\d{4}\s*[-–]\s*)?(\d{4})', alltext, re.I)]
     about = []
-    if home.get('desc') and len(home['desc']) > 40:
+    if home.get('desc') and len(home['desc']) > 40 and ' | ' not in home['desc']:
         about.append(home['desc'])
     about_pages = [pg for pg in pages if re.search(r'about|story|who-we-are|our-team', pg['url'], re.I)] + [home]
     for pg in about_pages:
@@ -193,11 +194,21 @@ def read_website(lead_id, site, browser, base):
         if isinstance(a, dict) and a.get('streetAddress'):
             ld_addr = ', '.join(x for x in [a.get('streetAddress'), a.get('addressLocality'), a.get('addressRegion')] if x)
             break
-    sorted_imgs, best, dropped, counts = sort_images(list(imgs.values()), home.get('ogImage'), sorted({b for pg in pages for b in pg['bgs']}), logo)
+    og = urllib.parse.urljoin(home['url'], home['ogImage']) if home.get('ogImage') else None
+    home['ogImage'] = og
+    lead_name = (base['lead'].get('name') or '')
+    site_words = ' '.join([home['title'], home.get('ogSite') or '', alltext[:20000]])
+    matches = {'name': name_overlap(lead_name, home['title'] + ' ' + (home.get('ogSite') or '')) >= 0.5 or all(w in site_words.lower() for w in norm_name(lead_name).split()[:2]),
+               'phone': bool(digits10(base['lead'].get('phone')) and digits10(base['lead'].get('phone')) in phones),
+               'city': bool(base['lead'].get('city') and base['lead']['city'].lower() in site_words.lower())}
+    if not any(matches.values()):
+        raise SiteRefused('dead', 'the site at this address is not this business (no matching name, phone or city)')
+    sorted_imgs, best, dropped, counts = sort_images(list(imgs.values()), og, sorted({b for pg in pages for b in pg['bgs']}), logo)
     loc_links = {a['href'] for pg in pages for a in pg['links'] if re.search(r'/locations?/[a-z0-9-]+|/restaurants?/[a-z0-9-]+/|/stores?/[a-z0-9-]+', a['href'], re.I) and host(a['href']) == h0}
     franchise = any(re.search(r'franchis(e|ing) (opportunit|info)|own a franchise|become a franchisee|franchise with us', (a['t'] + ' ' + a['href']).lower()) for pg in pages for a in pg['links'])
     finder = any(re.search(r'find a (location|restaurant|store|clinic|office)|all locations|location finder|store locator', (a['t'] + ' ' + a['href']).lower()) for pg in pages for a in pg['links'])
     f = {
+        'site_matches_lead': matches,
         'chain_signals': {'franchise_link': franchise, 'location_finder': finder, 'location_pages': len(loc_links)},
         'final_url': home['url'], 'title': home['title'], 'description': home['desc'], 'site_name': home['ogSite'], 'nav': home['nav'],
         'platform': platform, 'generator': home['generator'], 'has_phone_layout_tag': home['viewport'],

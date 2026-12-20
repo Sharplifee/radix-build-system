@@ -2,6 +2,7 @@
 Rules only, no model calls (free, fast, repeatable)."""
 import re
 
+STOCK = r'istockphoto|shutterstock|gettyimages|adobestock|stock\.adobe|dreamstime|depositphotos|123rf|alamy|unsplash|pexels|pixabay|bigstock'
 TRACKER = r'facebook\.com/tr|google-analytics|doubleclick|pixel|/tracking|analytics|bat\.bing|googleadservices|adsrvr|spacer|blank\.gif|1x1|gravatar\.com|/emoji/|s\.w\.org'
 ICON = r'icon|sprite|badge|arrow|chevron|bullet|star-?rating|social|facebook|instagram|twitter|linkedin|youtube|tiktok|yelp|pinterest|payment|visa|mastercard|amex|discover-card|paypal|bbb|award-badge|seal|widget|loader|spinner|placeholder'
 KINDS = [
@@ -50,23 +51,28 @@ def sort_images(imgs, og_image=None, bg_images=None, logo=None):
             continue
         seen.add(src)
         kind = 'logo' if logo and src == logo else classify(i)
+        stock = bool(re.search(STOCK, src, re.I))
         if kind in ('tracker', 'icon'):
             dropped += 1
             continue
         w, h = i.get('w') or 0, i.get('h') or 0
         kept.append({**i, 'kind': kind, 'size': f'{w}x{h}' if w and h else 'unknown',
                      'orientation': ('wide' if w > h * 1.15 else 'tall' if h > w * 1.15 else 'square') if w and h else 'unknown',
-                     'hero': False})
+                     'stock': stock, 'hero': False})
 
     def hero_score(x):
         w, h = x.get('w') or 0, x.get('h') or 0
-        if x['kind'] in ('logo', 'decoration', 'team'):
+        if x['kind'] in ('logo', 'decoration', 'team') or x.get('stock'):
             return -1
         s = min(w, 2400) * min(h, 1600) / 1e4
         if w and h and 1.2 <= w / h <= 3.2:
             s *= 1.6
+        elif w and h and h > w:
+            s *= 0.5
         if w < 700:
             s *= 0.4
+        if re.search(r'\.gif(\?|$)', x['src'], re.I):
+            s *= 0.3
         if x['kind'] in ('storefront', 'work', 'photo'):
             s *= 1.2
         return s
