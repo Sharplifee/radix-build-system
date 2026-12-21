@@ -128,6 +128,12 @@ SKIP = re.compile(r'logo|icon|favicon|badge|award|flag|sprite|placeholder|spinne
 SKIP_ALT = re.compile(r'logo|award|magazine|association|academy|certif|member|badge|made with|best of', re.I)
 
 def fetch(url, limit=12_000_000, timeout=20):
+    if url.startswith('stored:'):  # our own saved copy (social pictures expire at the source)
+        K = os.environ['SUPABASE_SERVICE_KEY']
+        url = os.environ['SUPABASE_URL'].rstrip('/') + '/storage/v1/object/radix-reads/' + urllib.parse.quote(url[7:])
+        req = urllib.request.Request(url, headers={'apikey': K, 'Authorization': 'Bearer ' + K})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read(limit), r.headers.get('content-type', '')
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (RadixBuilder; +https://radix-sites.vercel.app)'})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         b = r.read(limit + 1)
@@ -144,7 +150,7 @@ def base_key(u):
 def candidate_images(F):
     seen = set(); out = []
     def add(src, alt='', prio=0):
-        if not src or not src.startswith('http'): return
+        if not src or not (src.startswith('http') or src.startswith('stored:')): return
         k = base_key(src)
         if k in seen: return
         if STOCK.search(src) or SKIP.search(src) or SKIP_ALT.search(alt or ''): return
@@ -152,7 +158,7 @@ def candidate_images(F):
     add(F.get('og_image'), '', 3)
     imgs = sorted(F.get('images') or [], key=lambda i: -(i.get('w') or 0) * (i.get('h') or 0))
     for i in imgs:
-        if (i.get('w') or 0) >= 480 and (i.get('h') or 0) >= 300: add(i.get('src'), i.get('alt'), 2)
+        if (i.get('w') or 0) >= 480 and (i.get('h') or 0) >= 300: add('stored:' + i['stored'] if i.get('stored') else i.get('src'), '' if i.get('stored') else i.get('alt'), 2)
     for b in F.get('background_images') or []:
         if not re.search(r'paper|texture|pattern|bg\.|-bg|overlay|gradient', b, re.I): add(b, '', 1)
     for i, x in enumerate(out):
@@ -229,7 +235,9 @@ def gather_images(F, sid, do_upload, maxn=7):
             if text_heavy(words_in_photo(data)): notes.append('skipped photo with words in it ' + src[-40:]); continue
             if any(x['hash'] == hsh or bin(x['ahash'] ^ ah).count('1') <= 8 for x in got): notes.append('skipped near-duplicate ' + src[-40:]); continue
             url = upload(f'{sid}/img-{hsh}.webp', data, 'image/webp') if do_upload else src
-            got.append({'url': url, 'w': w, 'h': h, 'alt': alt, 'hash': hsh, 'ahash': ah, 'src': src, 'kind': kind})
+            orig = next((i.get('src') for i in F.get('images') or [] if src == 'stored:' + str(i.get('stored'))), src) if src.startswith('stored:') else src
+            if not do_upload and src.startswith('stored:'): url = orig
+            got.append({'url': url, 'w': w, 'h': h, 'alt': alt, 'hash': hsh, 'ahash': ah, 'src': orig, 'kind': kind})
         except Exception as ex:
             notes.append(f'image failed {src[-40:]}: {str(ex)[:40]}')
     return got, notes
@@ -674,7 +682,8 @@ def main():
     t0 = time.time(); detail = {'version': a.version}; sid = None
     try:
         row = FX.load(a.lead, a.fact_file)
-        if row.get('status') != 'ok': raise RuntimeError(f"fact sheet status is {row.get('status')}, not ok")
+        if row.get('status') not in ('ok', 'no_own_site', 'dead', 'blocked'): raise RuntimeError(f"fact sheet status is {row.get('status')}")
+        if row.get('status') != 'ok' and (row.get('facts') or {}).get('builder_ready') is False: raise RuntimeError('fact sheet not builder-ready: ' + str((row.get('facts') or {}).get('not_ready_reason')))
         F = row['facts']; lead = F.get('lead') or {}
         name = clean_name(lead.get('name') or F.get('site_name'))
         if not name: raise RuntimeError('fact sheet has no business name')

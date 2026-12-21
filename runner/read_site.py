@@ -21,6 +21,7 @@ from reader.services import extract as extract_services
 from reader.judge import chain_check, is_california, thin_check, completeness, builder_ready
 from reader.listing import from_record, osm_lookup
 from reader.social import read_social
+from reader.dig import dig
 
 TOOLS = {'square': r'squareup\.com|square\.site|squarecdn', 'vagaro': r'vagaro\.com', 'booksy': r'booksy\.com', 'calendly': r'calendly\.com', 'acuity': r'acuityscheduling\.com|as\.me', 'mindbody': r'mindbodyonline\.com|mindbody\.io', 'schedulicity': r'schedulicity\.com', 'glossgenius': r'glossgenius\.com', 'fresha': r'fresha\.com', 'styleseat': r'styleseat\.com', 'housecall pro': r'housecallpro\.com', 'jobber': r'getjobber\.com|jobber\.com', 'servicetitan': r'servicetitan\.com', 'toast': r'toasttab\.com', 'clover': r'clover\.com', 'doordash': r'doordash\.com', 'grubhub': r'grubhub\.com', 'ubereats': r'ubereats\.com', 'chownow': r'chownow\.com', 'opentable': r'opentable\.com', 'resy': r'resy\.com', 'shopify': r'cdn\.shopify\.com|myshopify\.com', 'woocommerce': r'woocommerce', 'stripe': r'js\.stripe\.com|buy\.stripe\.com', 'paypal': r'paypal\.com|paypalobjects', 'jotform': r'jotform\.com', 'typeform': r'typeform\.com', 'google forms': r'docs\.google\.com/forms', 'wufoo': r'wufoo\.com', 'mailchimp': r'mailchimp\.com|list-manage\.com', 'klaviyo': r'klaviyo\.com', 'constant contact': r'constantcontact\.com', 'google maps': r'google\.com/maps|maps\.googleapis\.com', 'youtube': r'youtube\.com/embed|youtube-nocookie', 'vimeo': r'player\.vimeo\.com', 'google analytics': r'googletagmanager\.com|google-analytics\.com', 'meta pixel': r'connect\.facebook\.net', 'tawk': r'tawk\.to', 'intercom': r'intercom\.io', 'podium': r'podium\.com', 'birdeye': r'birdeye\.com', 'demandforce': r'demandforce\.com', 'weave': r'getweave\.com', 'zocdoc': r'zocdoc\.com', 'nexhealth': r'nexhealth\.com', 'localmed': r'localmed\.com'}
 PLATFORM = {'wix': r'wixstatic\.com|wix\.com', 'squarespace': r'squarespace\.com|sqspcdn|squarespace-cdn', 'wordpress': r'wp-content|wp-includes', 'godaddy': r'godaddy\.com|secureserver\.net|wsimg\.com', 'weebly': r'weebly\.com|editmysite\.com', 'webflow': r'webflow\.(com|io)|website-files\.com', 'duda': r'dudaone|multiscreensite|dudamobile', 'shopify': r'cdn\.shopify\.com', 'google sites': r'sites\.google\.com', 'joomla': r'/media/jui/|joomla', 'drupal': r'drupal'}
@@ -288,6 +289,23 @@ def read(lead_id, browser):
             finally:
                 cx.close()
 
+    # Deep dig (Connor, Dec 20 2026): no usable website means going through everything they posted.
+    dug = None
+    if status not in ('ok', 'skipped') and not skip['skip']:
+        try:
+            dug = dig(lead_id, L.get('name'), L.get('city'), {**(rec.get('social') or {}), **({'facebook': site} if 'facebook' in site else {}), **({'instagram': site} if 'instagram' in site else {})})
+        except Exception as e:
+            log(lead_id, 'social_dig', False, {'error': str(e)[:200]})
+        # their profile often names their real website: read it like any other site
+        for w in (dug or {}).get('websites') or []:
+            if browser is None: break
+            try:
+                sf, shots, pages_n = read_website(lead_id, w, browser, base)
+                f.update(sf); status, source = 'ok', 'website'; used = ['website (found on their social page)', 'lead record']
+                log(lead_id, 'website_found_on_social', True, {'url': w}); break
+            except Exception as e:
+                log(lead_id, 'website_found_on_social', False, {'url': w, 'error': str(e)[:160]})
+
     # Public listing details: every lead (fills hours and gaps on site reads too).
     listing = None if skip['skip'] else osm_lookup(L)
 
@@ -328,6 +346,21 @@ def read(lead_id, browser):
         f['images'], f['best_image'], f['image_counts'], f['images_dropped'] = imgs, best, counts, dropped
         if not f['title']:
             f['title'] = social_page.get('name')
+    if dug and (dug['posts'] or dug['images'] or dug['about']):
+        used.append('social dig')
+        if source == 'lead record': source = 'social dig'
+        f['phones'] = list(dict.fromkeys(f['phones'] + dug['phones']))[:4]
+        f['emails'] = list(dict.fromkeys(f['emails'] + dug['emails']))[:4]
+        f['about_text'] = list(dict.fromkeys((f['about_text'] or []) + dug['about']))
+        f['social'] = {**f['social'], **dug['social']}
+        if dug['posts']:
+            f['pages'] = (f.get('pages') or []) + [{'url': (f['social'].get('instagram') or f['social'].get('facebook') or ''), 'title': 'Their posts',
+                                                     'headings': [], 'text': [p['text'] for p in dug['posts']]}]
+        if dug['images']:
+            imgs, best, dropped, counts = sort_images((f.get('images') or []) + dug['images'], None, None, None)
+            f['images'], f['best_image'], f['image_counts'], f['images_dropped'] = imgs, best, counts, dropped
+        f['social_dig'] = {k: dug[k] for k in ('rating', 'categories', 'websites', 'notes', 'seconds')}
+        f['social_dig']['posts'] = len(dug['posts'])
     f['social_page'] = {k: v for k, v in (social_page or {}).items() if k != 'images'} or None
     f['listing'] = listing
     f['old_site_screenshot'] = rec['old_site_screenshot']

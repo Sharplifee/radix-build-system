@@ -1,0 +1,147 @@
+"""Deep dig for businesses without a usable website (Connor, Dec 20 2026): go through everything they posted.
+
+Order: find their Facebook and Instagram if the lead record has none (web search), then read the Facebook page
+(about, phone, email, website, rating, photos) and its posts, then the Instagram profile (bio, website) and posts
+(captions, photos). Everything kept is their own words and pictures. Pictures are copied to the private bucket
+radix-reads/<lead_id>/dig-*.jpg because Facebook and Instagram picture links expire.
+
+Source today: Apify (key row 26). Meta's own tools go first once a working Meta token exists (rows 488/489 are malformed).
+Stories need a signed-in account and expire in 24 hours, so they are not read.
+"""
+import io, json, os, re, time, urllib.parse, urllib.request
+from .common import api, log, store_image, PHONE_RX, EMAIL_RX, BAD_EMAIL, digits10
+
+_key = None
+def apify_key():
+    global _key
+    if _key is None:
+        _key = os.environ.get('APIFY_TOKEN') or ''
+        if not _key:
+            try:
+                rows = api('/rest/v1/credentials_registry?select=value&id=eq.26')
+                _key = rows[0]['value'] if rows else ''
+            except Exception:
+                _key = ''
+    return _key
+
+def actor(name, body, timeout=150):
+    k = apify_key()
+    if not k: raise RuntimeError('no Apify key')
+    url = f'https://api.apify.com/v2/acts/{name}/run-sync-get-dataset-items?token={k}&timeout={timeout}'
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
+    d = json.loads(urllib.request.urlopen(req, timeout=timeout + 30).read())
+    return d if isinstance(d, list) else [d]
+
+def _clean(t):
+    return re.sub(r'\s+', ' ', str(t or '')).strip()
+
+def _caption(t):
+    """A post's own words without the hashtag pile at the end."""
+    t = re.sub(r'(\s*[•·.]\s*)+(?=#)', ' ', str(t or ''))
+    t = re.sub(r'(\s#[\w]+)+\s*$', '', t)
+    return _clean(t)
+
+def find_profiles(name, city):
+    out = {}
+    try:
+        res = actor('apify~google-search-scraper', {'queries': f'"{name}" {city or ""} facebook OR instagram', 'maxPagesPerQuery': 1, 'resultsPerPage': 10}, 90)
+        for page in res:
+            for r in page.get('organicResults') or []:
+                u = r.get('url') or ''
+                if 'facebook' not in out and re.match(r'https?://(www\.|m\.)?facebook\.com/(?!share|groups|events|login)[^/?#]+', u): out['facebook'] = u.split('?')[0]
+                if 'instagram' not in out and re.match(r'https?://(www\.)?instagram\.com/(?!p/|reel/|explore)[^/?#]+', u): out['instagram'] = u.split('?')[0]
+    except Exception as e:
+        out['_error'] = str(e)[:120]
+    return out
+
+def _size(data):
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data)); return im.size
+    except Exception:
+        return (0, 0)
+
+def keep_image(lead_id, src, alt, n):
+    try:
+        data = urllib.request.urlopen(urllib.request.Request(src, headers={'User-Agent': 'Mozilla/5.0'}), timeout=25).read()
+    except Exception:
+        return None
+    w, h = _size(data)
+    if w < 300 or h < 200: return None
+    path = store_image(lead_id, f'dig-{n:02d}.jpg', data)
+    if not path: return None
+    return {'src': src, 'stored': path, 'alt': alt[:160], 'w': w, 'h': h, 'source': 'social'}
+
+def dig(lead_id, name, city, social, max_posts=30, max_images=24):
+    t0 = time.time()
+    social = {k: v for k, v in (social or {}).items() if v}
+    got = {'phones': [], 'emails': [], 'about': [], 'posts': [], 'images': [], 'websites': [], 'social': {}, 'rating': None, 'categories': [], 'notes': []}
+    if not (social.get('facebook') or social.get('instagram')):
+        found = find_profiles(name, city)
+        if found.get('_error'): got['notes'].append('profile search failed: ' + found.pop('_error'))
+        social.update(found); got['social'].update(found)
+    pics = []
+    fb = social.get('facebook')
+    if fb:
+        try:
+            p = (actor('apify~facebook-pages-scraper', {'startUrls': [{'url': fb}]}) or [{}])[0]
+            for k in ('intro',):
+                if p.get(k): got['about'].append(_clean(p[k]))
+            if p.get('phone'): got['phones'].append(p['phone'])
+            if p.get('email') and not re.search(BAD_EMAIL, p['email'], re.I): got['emails'].append(p['email'].lower())
+            for w in (p.get('websites') or []) + ([p['website']] if p.get('website') else []):
+                if w and not re.search(r'facebook|instagram|linktr', w, re.I): got['websites'].append(w)
+            got['rating'] = p.get('rating'); got['categories'] = [c for c in (p.get('categories') or []) if c != 'Page']
+            for k in ('coverPhotoUrl', 'profilePictureUrl'):
+                if p.get(k): pics.append((p[k], f"{name} {k[:5]}"))
+            ig = next((x for x in (p.get('instagram') or []) if isinstance(x, dict) and x.get('url')), None) if isinstance(p.get('instagram'), list) else None
+            if ig and not social.get('instagram'): social['instagram'] = ig['url']; got['social']['instagram'] = ig['url']
+        except Exception as e:
+            got['notes'].append('facebook page: ' + str(e)[:100])
+        try:
+            for post in actor('apify~facebook-posts-scraper', {'startUrls': [{'url': fb}], 'resultsLimit': max_posts}):
+                t = _caption(post.get('text'))
+                if len(t) >= 20: got['posts'].append({'text': t, 'from': 'facebook', 'url': post.get('url')})
+                for m in post.get('media') or []:
+                    u = m.get('photo_image', {}).get('uri') if isinstance(m.get('photo_image'), dict) else (m.get('thumbnail') or m.get('url'))
+                    if u and str(u).startswith('http'): pics.append((u, t[:120]))
+        except Exception as e:
+            got['notes'].append('facebook posts: ' + str(e)[:100])
+    ig = social.get('instagram')
+    if ig:
+        handle = re.sub(r'.*instagram\.com/', '', ig).strip('/').split('/')[0].split('?')[0]
+        try:
+            p = (actor('apify~instagram-profile-scraper', {'usernames': [handle]}) or [{}])[0]
+            if p.get('biography'): got['about'].append(_clean(p['biography']))
+            if p.get('externalUrl') and not re.search(r'linktr|facebook|instagram', p['externalUrl'], re.I): got['websites'].append(p['externalUrl'])
+            if p.get('businessCategoryName'): got['categories'].append(p['businessCategoryName'])
+            if p.get('businessEmail'): got['emails'].append(p['businessEmail'].lower())
+            if p.get('businessPhoneNumber'): got['phones'].append(p['businessPhoneNumber'])
+        except Exception as e:
+            got['notes'].append('instagram profile: ' + str(e)[:100])
+        try:
+            for post in actor('apify~instagram-post-scraper', {'username': [handle], 'resultsLimit': max_posts}):
+                t = _caption(post.get('caption'))
+                if len(t) >= 20: got['posts'].append({'text': t, 'from': 'instagram', 'url': post.get('url')})
+                for u in [post.get('displayUrl')] + list(post.get('images') or [])[:3]:
+                    if u: pics.append((u, t[:120]))
+        except Exception as e:
+            got['notes'].append('instagram posts: ' + str(e)[:100])
+    # phones and emails written inside their own posts and bios
+    for t in got['about'] + [p['text'] for p in got['posts']]:
+        got["phones"] += re.findall(PHONE_RX, t)
+        got['emails'] += [e.lower() for e in re.findall(EMAIL_RX, t) if not re.search(BAD_EMAIL, e, re.I)]
+    seen = set(); got['phones'] = [p for p in got['phones'] if digits10(p) and not (digits10(p) in seen or seen.add(digits10(p)))][:4]
+    got['emails'] = list(dict.fromkeys(got['emails']))[:4]
+    got['websites'] = list(dict.fromkeys(got['websites']))[:3]
+    n = 0; done = set()
+    for src, alt in pics:
+        if n >= max_images or src in done: continue
+        done.add(src)
+        im = keep_image(lead_id, src, alt, n)
+        if im: got['images'].append(im); n += 1
+    got['seconds'] = round(time.time() - t0, 1)
+    log(lead_id, 'social_dig', bool(got['posts'] or got['images'] or got['about']),
+        {'facebook': bool(fb), 'instagram': bool(ig), 'posts': len(got['posts']), 'images': len(got['images']),
+         'websites': got['websites'], 'notes': got['notes'], 'seconds': got['seconds']})
+    return got
