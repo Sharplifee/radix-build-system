@@ -54,7 +54,7 @@ def source_text(F, limit=9000):
 
 # Where the keys come from when they are not in the environment: Connor's saved keys list
 # (credentials_registry), read with the SUPABASE_SERVICE_KEY the runner already has. No new Actions secrets needed.
-REGISTRY = {'CLAUDE_CODE_OAUTH_TOKEN': 44, 'XAI_API_KEY': 348, 'GROQ_API_KEY': 436, 'GROQ_API_KEY_2': 435, 'GROQ_API_KEY_3': 444, 'OPENROUTER_API_KEY': 66, 'OPENROUTER_API_KEY_2': 149, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
+REGISTRY = {'CLAUDE_CODE_OAUTH_TOKEN': 577, 'CLAUDE_CODE_OAUTH_TOKEN_2': 578, 'XAI_API_KEY': 348, 'GROQ_API_KEY': 436, 'GROQ_API_KEY_2': 435, 'GROQ_API_KEY_3': 444, 'OPENROUTER_API_KEY': 66, 'OPENROUTER_API_KEY_2': 149, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
 _keys = {}
 def key(name):
     if os.environ.get(name): return os.environ[name]
@@ -94,8 +94,17 @@ def _groq(model, msgs):
 def _claude(model, msgs):
     """Claude on Connor's own Claude plan, through Claude Code's sign-in token (no per-call bill)."""
     import subprocess, shutil
-    tok = key('CLAUDE_CODE_OAUTH_TOKEN')
-    if not tok or not tok.startswith('sk-ant-oat') or not shutil.which('claude'): raise RuntimeError('no Claude plan token or Claude Code not installed')
+    if not shutil.which('claude'): raise RuntimeError('Claude Code not installed')
+    errs = []
+    for kn in ('CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN_2'):
+        tok = key(kn)
+        if not tok or not tok.startswith('sk-ant-oat'): continue
+        try: return _claude_once(model, msgs, tok)
+        except Exception as e: errs.append(str(e)[:60])
+    raise RuntimeError('Claude: ' + ('; '.join(errs) or 'no plan token'))
+
+def _claude_once(model, msgs, tok):
+    import subprocess
     prompt = msgs[0]['content'] + '\n\n' + '\n\n'.join(m['content'] for m in msgs[1:]) + '\n\nAnswer with the JSON only.'
     env = {**os.environ, 'CLAUDE_CODE_OAUTH_TOKEN': tok, 'ANTHROPIC_API_KEY': ''}
     r = subprocess.run(['claude', '-p', '--model', model, '--output-format', 'json', '--max-turns', '1'], input=prompt, capture_output=True, text=True, timeout=120, env=env)
@@ -183,12 +192,19 @@ def lines(F):
         if len(t) < 3 or k in seen or _JUNK.match(t) or len(t) > 700: return
         seen.add(k); out.append(t)
     add(F.get('description'))
-    for t in F.get('about_text') or []: add(t)
+    for t in F.get('about_text') or []:
+        add(t)
+        parts = [x.strip(' .-') for x in re.split(r'\s*[•·|✦✧✩✪✫✬✭✮✯✰❀❁❃✽✿❋❖◆◇■□▪▫►▶→]+\s*', t) if x.strip(' .-')]
+        if len(parts) >= 2:
+            for x in parts: add(x)
     pages = list(F.get('pages') or [])
     for p in pages:
         for h in p.get('headings') or []: add(h.get('t'))
         for t in p.get('text') or []:
             add(t)
+            parts = [x.strip(' .-') for x in re.split(r'\s*[•·|✦✧✩✪✫✬✭✮✯✰❀❁❃✽✿❋❖◆◇■□▪▫►▶→]+\s*', t) if x.strip(' .-')]
+            if len(parts) >= 2:
+                for x in parts: add(x)
             if len(t) > 220:
                 for sent in re.split(r'(?<=[.!?])\s+', t): add(sent)
     return out[:260]
