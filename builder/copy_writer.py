@@ -7,7 +7,7 @@ Models, in order (all free to Connor, no per-build cost):
   2b. Groq  openai/gpt-oss-20b    (same key, separate limit)
   3. Cloudflare Workers AI  @cf/meta/llama-3.3-70b-instruct-fp8-fast  (CF_ACCOUNT_ID + CF_API_TOKEN)
 A model that is capped, down or answers badly is skipped and the next one is tried."""
-import json, os, re, time, urllib.request, urllib.error
+import json, os, re, time, urllib.request, urllib.error, urllib.parse
 from facts import check_text, norm
 
 SYSTEM = """You arrange a small local business's OWN words onto its new one-page website.
@@ -54,15 +54,17 @@ def source_text(F, limit=9000):
 
 # Where the keys come from when they are not in the environment: Connor's saved keys list
 # (credentials_registry), read with the SUPABASE_SERVICE_KEY the runner already has. No new Actions secrets needed.
-REGISTRY = {'CLAUDE_CODE_OAUTH_TOKEN': 577, 'CLAUDE_CODE_OAUTH_TOKEN_2': 578, 'XAI_API_KEY': 348, 'GROQ_API_KEY': 436, 'GROQ_API_KEY_2': 435, 'GROQ_API_KEY_3': 444, 'OPENROUTER_API_KEY': 66, 'OPENROUTER_API_KEY_2': 149, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
+REGISTRY = {'CLAUDE_CODE_OAUTH_TOKEN': 577, 'XAI_API_KEY': 348, 'GROQ_API_KEY': 436, 'GROQ_API_KEY_2': 435, 'GROQ_API_KEY_3': 444, 'OPENROUTER_API_KEY': 66, 'OPENROUTER_API_KEY_2': 149, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
 _keys = {}
+LABELS = {'CLAUDE_CODE_OAUTH_TOKEN_2': 'Radix Designs – Claude plan token 2'}
 def key(name):
     if os.environ.get(name): return os.environ[name]
     if name in _keys: return _keys[name]
     v = None
     try:
         U = os.environ['SUPABASE_URL'].rstrip('/'); K = os.environ['SUPABASE_SERVICE_KEY']
-        req = urllib.request.Request(f"{U}/rest/v1/credentials_registry?select=value&id=eq.{REGISTRY[name]}", headers={'apikey': K, 'Authorization': 'Bearer ' + K})
+        q = f"id=eq.{REGISTRY[name]}" if name in REGISTRY else 'label=eq.' + urllib.parse.quote(LABELS[name]) + '&is_active=eq.true'
+        req = urllib.request.Request(f"{U}/rest/v1/credentials_registry?select=value&{q}", headers={'apikey': K, 'Authorization': 'Bearer ' + K})
         rows = json.loads(urllib.request.urlopen(req, timeout=20).read())
         v = rows[0]['value'] if rows else None
     except Exception:
