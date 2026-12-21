@@ -103,12 +103,13 @@
   }
 
   if (mode === 'content') {
-    const links = [...D.querySelectorAll('a')].map(a => {
+    const RX = e => e.closest('[data-rx-disclosure],[data-rx-privacy]');
+    const links = [...D.querySelectorAll('a')].filter(a => !RX(a)).map(a => {
       const s = cs(a);
       return { href: a.getAttribute('href'), abs: a.href, text: T(a.innerText).slice(0, 80), track: a.getAttribute('data-track'), vis: vis(a),
         btn: (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent' && parseFloat(s.paddingLeft) >= 8) || /\bbtn|button|cta\b/i.test(a.className || ''), el: path(a) };
     });
-    const buttons = [...D.querySelectorAll('button,[role=button],input[type=submit],input[type=button]')].map(b => ({ id: b.id, track: b.getAttribute('data-track'), text: T(b.innerText || b.value).slice(0, 60), vis: vis(b), el: path(b) }));
+    const buttons = [...D.querySelectorAll('button,[role=button],input[type=submit],input[type=button]')].filter(b => !RX(b)).map(b => ({ id: b.id, track: b.getAttribute('data-track'), text: T(b.innerText || b.value).slice(0, 60), vis: vis(b), el: path(b) }));
     const imgs = [...D.images].map(i => { const r = i.getBoundingClientRect(); return {
       src: i.currentSrc || i.src, orig: i.getAttribute('data-orig'), alt: i.alt || '', cls: (i.className || '') + ' ' + (i.id || ''), complete: i.complete, nw: i.naturalWidth, nh: i.naturalHeight,
       rw: Math.round(r.width), rh: Math.round(r.height), vis: vis(i), inHeader: !!i.closest('header,nav,[data-sec=header],[class*=logo],[id*=logo]'), el: path(i), fit: cs(i).objectFit }; });

@@ -37,3 +37,8 @@ Needs on the runner: Python 3.10+, `pip install -r builder/requirements.txt`, an
 `test_pages.py <shots_dir> pages...` opens pages at PC and phone size in light and dark and reports
 sideways scroll, errors, broken images, theme switch, call bar. `prove.py <work_dir> <leads...>` builds
 a and b for each lead, times them and runs the page test.
+
+
+## Words on the page (Connor, Dec 20, 2026)
+
+Every word on a built page is the business's own, copied word for word from its site: nothing is written, reworded or shortened. `copy_writer.py` only chooses which of their lines goes where (headline, about, services, reviews), by line number. Models are tried in order across all saved Groq and OpenRouter keys, with the corpus's Cloudflare key last; if none answers, simple rules place the lines. Labels like "About" or "Get directions" are the only words the builder adds.

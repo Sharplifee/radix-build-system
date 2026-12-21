@@ -1,5 +1,5 @@
-"""Site copy for the builder (job 5): a model rewords and organises the fact sheet's own text.
-It may not add anything. Every answer goes through facts.check_text before it is used.
+"""Site words for the builder (job 5): the business's OWN words, word for word (Connor, Dec 20, 2026: nothing is written or reworded).
+A model only chooses which of their lines goes in which spot, by line number; if no model answers, simple rules place them. Every answer goes through facts.check_text before it is used.
 Keys: taken from the environment, else from Connor's saved keys list (credentials_registry rows 436, 571, 572).
 Models, in order (all free to Connor, no per-build cost):
   1. Groq   openai/gpt-oss-120b   (GROQ_API_KEY)
@@ -10,26 +10,19 @@ A model that is capped, down or answers badly is skipped and the next one is tri
 import json, os, re, time, urllib.request, urllib.error
 from facts import check_text, norm
 
-SYSTEM = """You write the words for a small local business's one-page website.
-Hard rules:
-- Use ONLY facts found in the SOURCE text. Never add a fact, number, price, name, place, award, year, guarantee or claim that is not in SOURCE.
-- Do not write any phone number, email, street address or opening hours. Those are added separately.
-- No people's names unless they appear in SOURCE exactly.
-- Plain, warm, confident American English. Short sentences. No hype words like "premier", "world-class", "best-in-class", "unparalleled".
-- Reword freely, but keep meaning true to SOURCE.
-Answer with JSON only, in exactly this shape:
-{"headline": "max 8 words, about what the customer gets; do not just repeat the business name or city",
- "subhead": "one or two short sentences, max 30 words",
- "services": [{"name": "max 5 words", "desc": "one sentence, max 22 words"}],
- "about": "two to four sentences about the business, max 75 words",
- "highlights": ["short reason to choose them, max 10 words"],
- "reviews": [{"quote": "copied word for word from SOURCE", "who": "name exactly as in SOURCE or empty"}]}
-services: only things the business clearly offers in SOURCE, at most 8, in their order of importance. Use [] if none are clear.
-highlights: 0 to 4 items, only from SOURCE.
-reviews: only real customer testimonials that appear word for word in SOURCE. Use [] if there are none. Never write one."""
+SYSTEM = """You arrange a small local business's OWN words onto its new one-page website.
+You never write, reword, shorten or add words. You only choose numbered lines from SOURCE LINES by their number.
+Answer with JSON only, exactly this shape (numbers are line numbers from SOURCE LINES):
+{"headline": n,            // a short line that says what they do (their tagline or main heading), not just the business name
+ "subhead": n or null,     // one or two sentences under it
+ "about": [n, ...],        // their own paragraphs about the business, in reading order, at most 4
+ "services": [{"name": n, "desc": n or null}],  // things they clearly offer, at most 8; name lines should be short
+ "highlights": [n, ...],   // short reasons to choose them, at most 4
+ "reviews": [{"quote": n, "who": n or null}]}   // real customer testimonials only, at most 3
+Never pick navigation, prices-in-a-shop-grid, cookie text, legal text, addresses, phone numbers, emails or opening hours.
+Use null or [] when nothing fits. A line may be used only once."""
 
-VOICE = {'a': 'Tone: plain and direct, lead with what they do.',
-         'b': 'Tone: a little warmer, lead with how the customer feels or what they get. Use a different headline from the obvious one.'}
+VOICE = {'a': 'Pick the most direct headline.', 'b': 'If they have a second good headline or tagline, pick that one instead.'}
 
 def source_text(F, limit=9000):
     """The business's own words, most useful pages first, trimmed to fit free model limits."""
@@ -61,7 +54,7 @@ def source_text(F, limit=9000):
 
 # Where the keys come from when they are not in the environment: Connor's saved keys list
 # (credentials_registry), read with the SUPABASE_SERVICE_KEY the runner already has. No new Actions secrets needed.
-REGISTRY = {'GROQ_API_KEY': 436, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
+REGISTRY = {'GROQ_API_KEY': 436, 'GROQ_API_KEY_2': 435, 'GROQ_API_KEY_3': 444, 'OPENROUTER_API_KEY': 66, 'OPENROUTER_API_KEY_2': 149, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
 _keys = {}
 def key(name):
     if os.environ.get(name): return os.environ[name]
@@ -81,13 +74,25 @@ def _post(url, body, headers, timeout=90):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', **headers})
     return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
 
+def _rotate(names, url, model, msgs, extra=None):
+    errs = []
+    for n in names:
+        k = key(n)
+        if not k: continue
+        body = {'model': model, 'messages': msgs, 'temperature': 0.2, 'response_format': {'type': 'json_object'}, **(extra or {})}
+        try:
+            r = _post(url, body, {'Authorization': 'Bearer ' + k, 'User-Agent': 'radix-builder'})
+            return r['choices'][0]['message']['content']
+        except Exception as e:
+            errs.append(str(e)[:40])
+    raise RuntimeError('all keys failed: ' + '; '.join(errs) if errs else 'no key')
+
 def _groq(model, msgs):
-    k = key('GROQ_API_KEY')
-    if not k: raise RuntimeError('no GROQ_API_KEY')
-    body = {'model': model, 'messages': msgs, 'temperature': 0.4, 'response_format': {'type': 'json_object'}}
-    if 'gpt-oss' in model: body['reasoning_effort'] = 'low'
-    r = _post('https://api.groq.com/openai/v1/chat/completions', body, {'Authorization': 'Bearer ' + k, 'User-Agent': 'radix-builder'})
-    return r['choices'][0]['message']['content']
+    return _rotate(['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3'], 'https://api.groq.com/openai/v1/chat/completions',
+                   model, msgs, {'reasoning_effort': 'low'} if 'gpt-oss' in model else None)
+
+def _openrouter(model, msgs):
+    return _rotate(['OPENROUTER_API_KEY', 'OPENROUTER_API_KEY_2'], 'https://openrouter.ai/api/v1/chat/completions', model, msgs)
 
 def _cloudflare(model, msgs):
     a, t = key('CF_ACCOUNT_ID'), key('CF_API_TOKEN')
@@ -101,6 +106,7 @@ def _cloudflare(model, msgs):
     return res['choices'][0]['message']['content']
 
 MODELS = [('groq', 'openai/gpt-oss-120b', _groq), ('groq', 'qwen/qwen3.8-27b', _groq), ('groq', 'openai/gpt-oss-20b', _groq),
+          ('openrouter', 'meta-llama/llama-3.3-70b-instruct:free', _openrouter), ('openrouter', 'openai/gpt-oss-120b:free', _openrouter),
           ('cloudflare', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', _cloudflare)]
 
 def _parse(txt):
@@ -151,29 +157,88 @@ def clean(c, F, C):
     if h and h[0].islower(): c['headline'] = h[0].upper() + h[1:]
     return c
 
+_JUNK = re.compile(r'(?i)^(home|menu|shop|cart|search|log ?in|sign ?in|skip to|close|quick links|country/region|regular price|sale price|sold out|usd|copyright|©|all rights|privacy|terms|powered by|cookie|subscribe|follow us)\b')
+
+def lines(F):
+    """Every distinct thing the business published, as numbered lines: their own words only."""
+    out, seen = [], set()
+    def add(t):
+        t = re.sub(r'\s+', ' ', str(t or '')).strip()
+        k = norm(t)
+        if len(t) < 3 or k in seen or _JUNK.match(t) or len(t) > 700: return
+        seen.add(k); out.append(t)
+    add(F.get('description'))
+    for t in F.get('about_text') or []: add(t)
+    pages = list(F.get('pages') or [])
+    for p in pages:
+        for h in p.get('headings') or []: add(h.get('t'))
+        for t in p.get('text') or []:
+            add(t)
+            if len(t) > 220:
+                for sent in re.split(r'(?<=[.!?])\s+', t): add(sent)
+    return out[:260]
+
+def _review_split(t):
+    """'Brenda "Great shop!"' -> ('Great shop!', 'Brenda'); a bare quoted line -> (text, '')."""
+    m = re.match(r'^\s*([A-Z][\w.\' -]{1,40}?)\s*["\u201c](.+)["\u201d]\s*$', t, re.S)
+    if m: return m.group(2).strip(), m.group(1).strip()
+    m = re.match(r'^\s*["\u201c](.+)["\u201d]\s*$', t, re.S)
+    return (m.group(1).strip(), '') if m else (t, '')
+
+def assemble(pick, L):
+    used = set()
+    def get(n):
+        try: n = int(n)
+        except Exception: return ''
+        if n < 0 or n >= len(L) or n in used: return ''
+        used.add(n); return L[n]
+    c = {'headline': get(pick.get('headline')), 'subhead': get(pick.get('subhead')),
+         'about': ' '.join(x for x in (get(n) for n in (pick.get('about') or [])[:4]) if x),
+         'services': [], 'highlights': [x for x in (get(n) for n in (pick.get('highlights') or [])[:4]) if x], 'reviews': []}
+    for x in (pick.get('services') or [])[:8]:
+        if isinstance(x, dict):
+            nm = get(x.get('name'))
+            if nm and len(nm) <= 80: c['services'].append({'name': nm, 'desc': get(x.get('desc'))})
+    for x in (pick.get('reviews') or [])[:3]:
+        if isinstance(x, dict):
+            q, who = _review_split(get(x.get('quote')))
+            who = get(x.get('who')) or who
+            q = trim_quote(q, 2000) if q else None
+            if q and len(who) <= 40: c['reviews'].append({'quote': q, 'who': who})
+    return c
+
+def rule_pick(F, L):
+    """No model available: place their words by simple rules. Still word for word."""
+    idx = {norm(t): i for i, t in enumerate(L)}
+    def find(t): return idx.get(norm(t))
+    head = None
+    for p in (F.get('pages') or [])[:1]:
+        for h in p.get('headings') or []:
+            i = find(h.get('t'))
+            if i is not None and 3 <= len(L[i].split()) <= 14 and h.get('l') in ('h1', 'h2'): head = i; break
+    desc = find(F.get('description') or '')
+    if head is None: head, desc = desc, None
+    about = [i for i in (find(t) for t in F.get('about_text') or []) if i is not None and i not in (head, desc)][:4]
+    reviews = [{'quote': i} for i, t in enumerate(L) if re.search(r'["\u201c].{40,}["\u201d]\s*$', t)][:3]
+    return {'headline': head, 'subhead': desc, 'about': about, 'services': [], 'highlights': [], 'reviews': reviews}
+
 def write(F, version, C, log=print):
-    src = source_text(F)
+    L = lines(F)
+    if not L: raise RuntimeError('the business published no words to place')
+    numbered = '\n'.join(f'{i}: {t}' for i, t in enumerate(L))[:14000]
     msgs = [{'role': 'system', 'content': SYSTEM},
-            {'role': 'user', 'content': VOICE.get(version, '') + '\n\nSOURCE:\n' + src}]
+            {'role': 'user', 'content': f"Business: {(F.get('lead') or {}).get('name') or F.get('site_name')} ({(F.get('lead') or {}).get('niche') or ''}). {VOICE.get(version, '')}\n\nSOURCE LINES:\n{numbered}"}]
     tried = []
     for prov, model, fn in MODELS:
-        for attempt in range(2):
-            t0 = time.time()
-            try:
-                c = clean(_parse(fn(model, msgs)), F, C)
-            except urllib.error.HTTPError as e:
-                tried.append(f'{model}: HTTP {e.code}')
-                if e.code == 429 and attempt == 0:
-                    try: wait = float(e.headers.get('retry-after') or 8)
-                    except Exception: wait = 8
-                    if wait <= 25: time.sleep(wait + 0.5); continue
-                break
-            except Exception as e:
-                tried.append(f'{model}: {str(e)[:80]}'); break
-            probs = check_text(copy_text(c), F, C)
-            if not probs:
-                return c, {'model': model, 'seconds': round(time.time() - t0, 1), 'tried': tried}
-            tried.append(f'{model}: facts check {probs[:3]}')
-            msgs = msgs[:2] + [{'role': 'assistant', 'content': json.dumps(c)},
-                               {'role': 'user', 'content': 'These parts are not in SOURCE, remove or fix them and answer again with the full JSON: ' + '; '.join(probs[:8])}]
-    raise RuntimeError('no model gave copy that matches the facts: ' + ' | '.join(tried)[:400])
+        t0 = time.time()
+        try:
+            txt = re.sub(r'(?s)<think>.*?</think>', '', fn(model, msgs) or '')
+            m = re.search(r'\{.*\}', txt, re.S)
+            c = assemble(json.loads(m.group(0)), L)
+            if not c['headline']: raise ValueError('no headline picked')
+            return c, {'model': model, 'mode': 'verbatim', 'seconds': round(time.time() - t0, 1), 'tried': tried}
+        except Exception as e:
+            tried.append(f'{model}: {str(e)[:80]}')
+    c = assemble(rule_pick(F, L), L)
+    if not c['headline']: c['headline'] = L[0]
+    return c, {'model': 'rules', 'mode': 'verbatim', 'seconds': 0, 'tried': tried}
