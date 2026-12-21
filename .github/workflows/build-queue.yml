@@ -1,7 +1,7 @@
 name: Build queue
 # Runner (job 2). Every 10 minutes and on demand: recover stuck jobs, take queued jobs oldest first, run them in parallel.
 on:
-  schedule: [{ cron: '*/10 * * * *' }]
+  schedule: [{ cron: '23 13 * * *' }]  # daily safety sweep, 6:23 AM Mountain. Primary: the database timer starts this every 10 minutes when leads are waiting
   workflow_dispatch:
     inputs:
       take: { description: 'Most jobs to take this run', default: '20' }
