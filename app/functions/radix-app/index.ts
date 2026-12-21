@@ -7,6 +7,7 @@
 //   builds      { lead_ids:[...] } | { recent:true }   build status and both links
 //   lead_media  { lead_id }                     short-lived links to saved screenshots, plus the record's social links
 //   visits      { site? | lead_id? | now:true | alerts:true } passes through to job 7's radix-insights (calm "not connected" if absent)
+//   leads       {}                           the live list of target businesses (gzip)
 //   log         { events:[{kind,lead_id?,detail?,at?}] }  the app's own event log, into radix_events
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
@@ -83,6 +84,56 @@ function social(rec: any) {
   if (w && /facebook\.com/i.test(w) && !out.fb) out.fb = w;
   if (w && /instagram\.com/i.test(w) && !out.ig) out.ig = w;
   return out;
+}
+
+
+// ---- leads (Dec 21 2026): the app loads the live lead list instead of relying only on the copy built into the page ----
+// A business is listed when it is a real target: no website, a dead/down/starter site, social only, or a working site
+// that was graded and has problems. Left out: not on Google Maps at all (can't confirm it is open), dormant, California.
+let LEADS_CACHE: { at: number; rows: any[] } | null = null;
+const arr = (v: any) => (Array.isArray(v) ? v : []);
+function appLead(r: any) {
+  const pr = r.profile || {}, so = r.social || {}, sig = arr(r.signals);
+  const lk: Record<string, string> = {};
+  for (const [k, v] of Object.entries(so)) { const u = pickUrl(v); if (u && /^https?:/.test(u)) lk[k] = u; }
+  const emails = arr(pr.emails).length ? arr(pr.emails) : arr(pr.card?.emails);
+  const o: any = { id: r.id, name: r.name, niche: r.niche || "", city: r.city || "", phone: r.phone || undefined, web: r.website || undefined,
+    rating: r.rating != null ? Number(r.rating) : undefined, rev: r.reviews || 0, tier: r.tier || "C", score: r.score || 0, sk: r.site_kind || "none",
+    pres: r.presence || undefined, alive: r.alive || undefined, angle: r.angle || "", found: pr.found || "",
+    why: sig.map((x: any) => (Array.isArray(x) ? x[0] : x)).filter(Boolean).join("; ") || undefined,
+    choke: arr(r.choke_points).join("; ") || undefined, press: arr(r.pressure).join("; ") || undefined,
+    ab: typeof pr.about === "string" ? pr.about.slice(0, 220) : undefined, upd: r.updated_at, inpipe: false, live: 1 };
+  if (Object.keys(lk).length) o.lk = lk;
+  if (emails.length) { o.email = emails[0]; o.emails = emails.slice(0, 5); }
+  for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
+  return o;
+}
+function isTarget(r: any) {
+  const res = r.profile?.verified?.result || "";
+  if (/Nothing found - not on Google Maps/i.test(res)) return false;
+  if (r.alive === "dormant") return false;
+  if (isCalifornia(r.address)) return false;
+  if (r.profile?.chain || r.profile?.skip || r.profile?.closed) return false;
+  if (["none", "dead", "social", "down", "starter"].includes(r.site_kind)) return true;
+  return r.site_kind === "ok" && arr(r.signals).length > 0;
+}
+async function allLeads() {
+  if (LEADS_CACHE && Date.now() - LEADS_CACHE.at < 10 * 60_000) return LEADS_CACHE.rows;
+  const out: any[] = [];
+  for (let off = 0; off < 50_000; off += 1000) {
+    const r = await db(`lead_engine_leads?select=id,name,niche,city,address,phone,website,rating,reviews,tier,score,site_kind,presence,alive,angle,signals,choke_points,pressure,social,profile,updated_at&order=id&limit=1000&offset=${off}`);
+    if (!r.ok) throw new Error("lead list read failed " + r.status);
+    out.push(...r.body.filter(isTarget).map(appLead));
+    if (r.body.length < 1000) break;
+  }
+  LEADS_CACHE = { at: Date.now(), rows: out };
+  return out;
+}
+async function gz(req: Request, obj: unknown) {
+  const body = JSON.stringify(obj);
+  if (!(req.headers.get("accept-encoding") || "").includes("gzip")) return new Response(body, { headers: { ...CORS, "Content-Type": "application/json" } });
+  const stream = new Blob([body]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Response(stream, { headers: { ...CORS, "Content-Type": "application/json", "Content-Encoding": "gzip" } });
 }
 
 async function insightsCall(body: unknown) {
@@ -182,6 +233,11 @@ Deno.serve(async (req) => {
         await buildLog(id, "queue_build", true, { job: job.id, device, ms: Date.now() - t0 });
         await event("app.queue_build", id, { device, job: job.id });
         return J({ ok: true, job });
+      }
+      case "leads": {
+        const rows = await allLeads();
+        await event("app.leads", null, { device, sent: rows.length, ms: Date.now() - t0 });
+        return await gz(req, { ok: true, leads: rows, server_now: new Date().toISOString() });
       }
       case "builds": {
         let jobs: any[] = [];
