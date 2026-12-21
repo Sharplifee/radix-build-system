@@ -37,7 +37,11 @@ with sync_playwright() as pw:
             time.sleep(4)
         print(name,s.get('readyState'))
         if s.get('readyState')!='READY':sys.exit(name+' did not go live')
-    time.sleep(6);now=pull(pw,LIVE);ok=hashlib.md5(now.encode()).hexdigest()==hashlib.md5(out.encode()).hexdigest()
+    want=hashlib.md5(out.encode()).hexdigest();ok=False
+    for wait in (6,10,15,20,30):  # the live copy can lag a few seconds behind a finished publish
+        time.sleep(wait);now=pull(pw,f'https://{TARGETS[0]}.vercel.app/');ok=hashlib.md5(now.encode()).hexdigest()==want
+        if ok:break
+        print('live not updated yet, checking again')
     print('live matches the patched page:',ok,len(now))
     if SRC=='radix-mockup':print('staged copy saved',store('radix-review.html',out.encode()))
     sys.exit(0 if ok else 1)
