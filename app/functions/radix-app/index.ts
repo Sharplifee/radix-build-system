@@ -207,6 +207,19 @@ Deno.serve(async (req) => {
           const s = await db(`radix_sites?select=site_id,lead_id,version,url&lead_id=${inList(need)}`);
           if (s.ok) for (const x of s.body) { const j = latest[x.lead_id]; if (!j) continue; if (x.version === "a" && !j.link_a) { j.link_a = x.url; j.site_a = j.site_a || x.site_id; } if (x.version === "b" && !j.link_b) { j.link_b = x.url; j.site_b = j.site_b || x.site_id; } }
         }
+        // Human look gate (Connor, Dec 20, 2026): a design counts as looked at once someone opened it from the app (tag desk) after it was built.
+        const sites = Object.values(latest).flatMap((j: any) => [j.site_a, j.site_b]).filter(Boolean);
+        if (sites.length) {
+          const ev = await db(`radix_site_events?select=site,at&kind=eq.open&tag=eq.desk&site=${inList(sites)}&order=at.desc&limit=5000`);
+          if (ev.ok) {
+            const last: Record<string, string> = {};
+            for (const x of ev.body) if (!last[x.site]) last[x.site] = x.at;
+            for (const j of Object.values(latest) as any[]) {
+              const since = Date.parse(j.finished_at || j.requested_at || 0);
+              for (const v of ["a", "b"]) { const t = last[j["site_" + v]]; j["seen_" + v] = t && Date.parse(t) >= since - 60000 ? t : null; }
+            }
+          }
+        }
         let names: Record<string, string> = {};
         if (a.recent && Object.keys(latest).length) {
           const n = await db(`lead_engine_leads?select=id,name&id=${inList(Object.keys(latest))}`);
