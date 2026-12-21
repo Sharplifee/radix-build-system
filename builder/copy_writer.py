@@ -54,7 +54,7 @@ def source_text(F, limit=9000):
 
 # Where the keys come from when they are not in the environment: Connor's saved keys list
 # (credentials_registry), read with the SUPABASE_SERVICE_KEY the runner already has. No new Actions secrets needed.
-REGISTRY = {'GROQ_API_KEY': 436, 'GROQ_API_KEY_2': 435, 'GROQ_API_KEY_3': 444, 'OPENROUTER_API_KEY': 66, 'OPENROUTER_API_KEY_2': 149, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
+REGISTRY = {'CLAUDE_CODE_OAUTH_TOKEN': 44, 'XAI_API_KEY': 348, 'GROQ_API_KEY': 436, 'GROQ_API_KEY_2': 435, 'GROQ_API_KEY_3': 444, 'OPENROUTER_API_KEY': 66, 'OPENROUTER_API_KEY_2': 149, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
 _keys = {}
 def key(name):
     if os.environ.get(name): return os.environ[name]
@@ -91,6 +91,21 @@ def _groq(model, msgs):
     return _rotate(['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3'], 'https://api.groq.com/openai/v1/chat/completions',
                    model, msgs, {'reasoning_effort': 'low'} if 'gpt-oss' in model else None)
 
+def _claude(model, msgs):
+    """Claude on Connor's own Claude plan, through Claude Code's sign-in token (no per-call bill)."""
+    import subprocess, shutil
+    tok = key('CLAUDE_CODE_OAUTH_TOKEN')
+    if not tok or not tok.startswith('sk-ant-oat') or not shutil.which('claude'): raise RuntimeError('no Claude plan token or Claude Code not installed')
+    prompt = msgs[0]['content'] + '\n\n' + '\n\n'.join(m['content'] for m in msgs[1:]) + '\n\nAnswer with the JSON only.'
+    env = {**os.environ, 'CLAUDE_CODE_OAUTH_TOKEN': tok, 'ANTHROPIC_API_KEY': ''}
+    r = subprocess.run(['claude', '-p', '--model', model, '--output-format', 'json', '--max-turns', '1'], input=prompt, capture_output=True, text=True, timeout=120, env=env)
+    d = json.loads(r.stdout or '{}')
+    if d.get('is_error') or not d.get('result'): raise RuntimeError('Claude: ' + str(d.get('result') or r.stderr)[:80])
+    return d['result']
+
+def _grok(model, msgs):
+    return _rotate(['XAI_API_KEY'], 'https://api.x.ai/v1/chat/completions', model, msgs)
+
 def _openrouter(model, msgs):
     return _rotate(['OPENROUTER_API_KEY', 'OPENROUTER_API_KEY_2'], 'https://openrouter.ai/api/v1/chat/completions', model, msgs)
 
@@ -105,7 +120,7 @@ def _cloudflare(model, msgs):
     if res.get('response'): return res['response']
     return res['choices'][0]['message']['content']
 
-MODELS = [('groq', 'openai/gpt-oss-120b', _groq), ('groq', 'qwen/qwen3.8-27b', _groq), ('groq', 'openai/gpt-oss-20b', _groq),
+MODELS = [('claude', 'claude-sonnet-5-5', _claude), ('xai', 'grok-4.20-0309-non-reasoning', _grok), ('xai', 'grok-4.7', _grok), ('groq', 'openai/gpt-oss-120b', _groq), ('groq', 'qwen/qwen3.8-27b', _groq), ('groq', 'openai/gpt-oss-20b', _groq),
           ('openrouter', 'meta-llama/llama-3.3-70b-instruct:free', _openrouter), ('openrouter', 'openai/gpt-oss-120b:free', _openrouter),
           ('cloudflare', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', _cloudflare)]
 
