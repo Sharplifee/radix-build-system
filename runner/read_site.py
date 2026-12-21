@@ -22,6 +22,7 @@ from reader.judge import chain_check, is_california, thin_check, completeness, b
 from reader.listing import from_record, osm_lookup
 from reader.social import read_social
 from reader.dig import dig
+from reader.ai import ask_json
 
 TOOLS = {'square': r'squareup\.com|square\.site|squarecdn', 'vagaro': r'vagaro\.com', 'booksy': r'booksy\.com', 'calendly': r'calendly\.com', 'acuity': r'acuityscheduling\.com|as\.me', 'mindbody': r'mindbodyonline\.com|mindbody\.io', 'schedulicity': r'schedulicity\.com', 'glossgenius': r'glossgenius\.com', 'fresha': r'fresha\.com', 'styleseat': r'styleseat\.com', 'housecall pro': r'housecallpro\.com', 'jobber': r'getjobber\.com|jobber\.com', 'servicetitan': r'servicetitan\.com', 'toast': r'toasttab\.com', 'clover': r'clover\.com', 'doordash': r'doordash\.com', 'grubhub': r'grubhub\.com', 'ubereats': r'ubereats\.com', 'chownow': r'chownow\.com', 'opentable': r'opentable\.com', 'resy': r'resy\.com', 'shopify': r'cdn\.shopify\.com|myshopify\.com', 'woocommerce': r'woocommerce', 'stripe': r'js\.stripe\.com|buy\.stripe\.com', 'paypal': r'paypal\.com|paypalobjects', 'jotform': r'jotform\.com', 'typeform': r'typeform\.com', 'google forms': r'docs\.google\.com/forms', 'wufoo': r'wufoo\.com', 'mailchimp': r'mailchimp\.com|list-manage\.com', 'klaviyo': r'klaviyo\.com', 'constant contact': r'constantcontact\.com', 'google maps': r'google\.com/maps|maps\.googleapis\.com', 'youtube': r'youtube\.com/embed|youtube-nocookie', 'vimeo': r'player\.vimeo\.com', 'google analytics': r'googletagmanager\.com|google-analytics\.com', 'meta pixel': r'connect\.facebook\.net', 'tawk': r'tawk\.to', 'intercom': r'intercom\.io', 'podium': r'podium\.com', 'birdeye': r'birdeye\.com', 'demandforce': r'demandforce\.com', 'weave': r'getweave\.com', 'zocdoc': r'zocdoc\.com', 'nexhealth': r'nexhealth\.com', 'localmed': r'localmed\.com'}
 PLATFORM = {'wix': r'wixstatic\.com|wix\.com', 'squarespace': r'squarespace\.com|sqspcdn|squarespace-cdn', 'wordpress': r'wp-content|wp-includes', 'godaddy': r'godaddy\.com|secureserver\.net|wsimg\.com', 'weebly': r'weebly\.com|editmysite\.com', 'webflow': r'webflow\.(com|io)|website-files\.com', 'duda': r'dudaone|multiscreensite|dudamobile', 'shopify': r'cdn\.shopify\.com', 'google sites': r'sites\.google\.com', 'joomla': r'/media/jui/|joomla', 'drupal': r'drupal'}
@@ -373,6 +374,25 @@ def read(lead_id, browser):
     f['skip'] = skip
     f['source'] = source
     f['sources_used'] = list(dict.fromkeys(used))
+    # What the business actually is, read from its own words (Connor, Dec 20 2026), not the map listing's label.
+    try:
+        own = ' '.join([f.get('description') or '', ' '.join(f.get('about_text') or [])] +
+                       [' '.join((p.get('headings') and [h.get('t', '') for h in p['headings']]) or []) + ' ' + ' '.join(p.get('text') or [])
+                        for p in (f.get('pages') or [])[:4]])[:6000]
+        if len(own) > 120:
+            j, model = ask_json(
+                "Here is everything a small local business published about itself. Say what kind of business it is, "
+                "in 1 to 3 plain lowercase words a customer would use (for example 'quilt shop', 'dentist', 'tattoo studio'). "
+                f"The map listing calls it '{L.get('niche') or ''}'; ignore that label if their own words say otherwise.\n\n"
+                f"Business name: {L.get('name')}\n\nTheir own words:\n{own}\n\n"
+                'JSON shape: {"type": "...", "listing_label_wrong": true|false}')
+            t = str(j.get('type') or '').strip().lower()[:40]
+            if t:
+                f['business']['type_read'] = t
+                f['business']['type_read_by'] = model
+                log(lead_id, 'business_type', True, {'type': t, 'listing': L.get('niche'), 'listing_wrong': j.get('listing_label_wrong'), 'model': model})
+    except Exception as e:
+        log(lead_id, 'business_type', False, {'error': str(e)[:200]})
     score, gaps, have = completeness(f)
     ready, why_not = builder_ready(f, score)
     f['completeness'] = {'score': score, 'gaps': gaps, 'have': have}

@@ -692,6 +692,8 @@ def main():
         if own < MIN_WORDS_CHARS: raise RuntimeError(f'fact sheet too thin to build a real page: only {own} characters of the business\'s own words')
         if re.search(r'/404(\.html?)?$|not[-_ ]found', F.get('final_url') or '', re.I): raise RuntimeError('the business site read was a not-found page')
         sid = site_id(lead.get('name') or F.get('site_name'), a.lead, a.version); detail['site_id'] = sid
+        _tr = ((F.get('business') or {}).get('type_read') or '').strip()
+        if _tr: lead['niche'] = _tr
         st, css, standin = pick_style(lead.get('niche') or '', a.version, a.lead); detail['style'] = st.get('id'); detail['standin_style'] = standin
         C = FX.corpus(F)
         t1 = time.time(); c, info = copy_writer.write(F, a.version, C); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
