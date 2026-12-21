@@ -95,7 +95,16 @@ def day_key(t):
 DAY_LONG = r'(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)'
 
 
+def spaced(s):
+    """Businesses type hours any way they like ("Monday8:00 am", "5pmTuesday"). Read them the way a person would."""
+    s = str(s or '')
+    s = re.sub(r'(?i)(day|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(\d)', r'\1 \2', s)
+    s = re.sub(r'(?i)(\d|[ap]\.?m\.?)(mon|tue|wed|thu|fri|sat|sun)', r'\1 \2', s)
+    return s
+
+
 def parse_days(s):
+    s = spaced(s)
     schema = re.match(r'\s*(Mo|Tu|We|Th|Fr|Sa|Su)\b', s)  # schema.org style "Mo-Fr 08:00-17:00"
     s = s.lower()
     if re.search(r'\b(daily|every\s*day|7\s*days)\b', s): return set(DAYS7)
@@ -115,7 +124,7 @@ def parse_days(s):
 
 
 def parse_times(s):
-    s2 = s.lower()
+    s2 = spaced(s).lower()
     if re.search(r'\bclosed\b', s2): return 'closed'
     if re.search(r'\b(24\s*hours|open\s*24)\b', s2): return (0, 1440)
     if re.search(r'by\s+appointment', s2): return 'appt'
