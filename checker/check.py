@@ -639,7 +639,9 @@ def chk_look(B, S, enabled):
                 if probs and ans.get('worst'): probs.append(f'worst thing seen: {ans["worst"][:120]}')
                 frac = len(good) / len(qs)
                 if ans.get('visibly_broken') is True or ans.get('finished_professional') is False: frac = min(frac, 0.4)
-                return result(len(good) == len(qs), frac, probs, model=model, key_id=kid, answers=ans)
+                # Connor, Dec 21 2026: a page that looks broken or unfinished never reaches a customer (hard fail)
+                severe = ans.get('visibly_broken') is True or ans.get('finished_professional') is False
+                return result(len(good) == len(qs), frac, probs, model=model, key_id=kid, answers=ans, severe=severe)
             except urllib.error.HTTPError as e:
                 errs.append(f'{model}/{kid}: {e.code}')
                 if e.code in (400, 401, 403): break      # this key is no good; next key
