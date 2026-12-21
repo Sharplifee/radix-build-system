@@ -454,13 +454,15 @@ def chk_facts(B, FX, html_text):
     return result(not probs, 1 - 0.2 * len(probs), probs[:12], hours_lines=hl)
 
 
-def chk_filler(B, html):
+def chk_filler(B, html, FX=None):
     probs = []; c = B['pc']['content']
     for src, label in ((c['text'], 'text'), (c['title'], 'title'), (' '.join(i['alt'] for i in c['imgs']), 'picture text')):
         for rx in (R.FILLER_RX, R.FILLER_RX_I):
             for m in rx.finditer(src or ''):
                 w = m.group(0)
                 if w in ('null', 'undefined', 'NaN') and not re.search(r'(^|\s)' + re.escape(w) + r'($|\s)', src): continue
+                # the business's own words are never filler (a caption signed "xx", a post that says "coming soon")
+                if FX is not None and FX.sheet and w.lower() in FX.raw: continue
                 probs.append(f'leftover filler in {label}: "{w}"')
     for i in c['imgs']:
         if re.search(r'placehold|placeholder|dummyimage|picsum|lorempixel|placekitten|via\.placeholder', i['src'] or '', re.I): probs.append(f'placeholder picture {i["src"][:80]}')
@@ -689,7 +691,7 @@ def main():
     C['layout'] = chk_layout(B)
     C['theme'] = chk_theme(B)
     C['facts'] = chk_facts(B, FX, html)
-    t = time.time(); C['filler'] = chk_filler(B, html); T['links'] = round(time.time() - t, 1)
+    t = time.time(); C['filler'] = chk_filler(B, html, FX); T['links'] = round(time.time() - t, 1)
     C['images'] = chk_images(B, FX)
     C['main_action'] = chk_main_action(B, FX)
     C['required'] = chk_required(B, html, site_id)
