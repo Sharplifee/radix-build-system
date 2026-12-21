@@ -200,7 +200,12 @@ Deno.serve(async (req) => {
           }
         }
         const latest: Record<string, any> = {};
-        for (const j of jobs) if (!latest[j.lead_id] || Date.parse(j.requested_at) > Date.parse(latest[j.lead_id].requested_at)) latest[j.lead_id] = j;
+        for (const j of jobs) if (j.status !== "cancelled" && (!latest[j.lead_id] || Date.parse(j.requested_at) > Date.parse(latest[j.lead_id].requested_at))) latest[j.lead_id] = j; // a cancelled run (stopped on purpose) never hides the last real result
+        // A failed rebuild never hides versions that are already live: fall back to the newest published run.
+        for (const id of Object.keys(latest)) if (latest[id].status === "failed") {
+          const ok = jobs.filter((j) => j.lead_id === id && j.status === "published").sort((x, y) => Date.parse(y.requested_at) - Date.parse(x.requested_at))[0];
+          if (ok) latest[id] = { ...ok, rebuild_failed: latest[id].error || true };
+        }
         // links can also come from the publisher's own record
         const need = Object.values(latest).filter((j: any) => j.status === "published" && (!j.link_a || !j.link_b)).map((j: any) => j.lead_id);
         if (need.length) {
