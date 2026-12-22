@@ -20,6 +20,8 @@ from reader.judge import chain_check
 from grader.profiles import P
 import threading
 
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
+from rolodex import ai as rolodex
 KEY_IDS = [479, 482, 483, 484, 485]
 MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite']
 OLDB = {'GoDaddy builder': r'img1\.wsimg\.com|godaddy\.com/websites|Starfield Technologies', 'Weebly': r'weebly\.com|editmysite', 'Homestead': r'homestead\.com', 'Webs.com': r'webs\.com|freewebs', 'Jimdo': r'jimdo', 'Google Sites': r'sites\.google\.com', 'Yola': r'yola'}
@@ -40,7 +42,7 @@ Rate "dated" honestly across the full range: a clean modern site is 1-3, plain b
 Use "unseen" (dated 0) only when you cannot see the business's own site: a blank or single-color screen, a network or proxy error, a bot or security check, or a cookie or popup wall covering nearly everything.
 size: "large" only when the name or page clearly shows a national or regional chain, a franchise, a big company, a government office, a school or a church; "local" for an independent local business; otherwise "unsure".
 flags: any of ["not built for phones","dated design","cluttered","hard to read","tiny buttons","no clear call or booking","broken layout","generic template","site disabled","low-quality images","modern"]"""
-STRONG = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-2.5-flash']
+STRONG = ['gemini-flash-latest', 'gemini-3.5-flash']
 CONFIRM = """A first reviewer says the website of NAME (a BUSINESS) looks outdated on a phone and should be rebuilt. You are the second reviewer, and you are skeptical: we are about to tell the owner their site looks old, and saying that about a decent site is embarrassing and costs us the sale.
 The image is the top two screens of their homepage on an iPhone. Ignore cookie notices, chat bubbles, pop-ups and blank areas where pictures had not loaded yet.
 A site is NOT outdated if it fits the phone, has readable modern type, a normal mobile menu, reasonable spacing and clear buttons, even when it is plain, generic, templated, text-heavy or a bit boring.
@@ -121,7 +123,7 @@ class Judge:
                            'generationConfig': {'temperature': 0, 'responseMimeType': 'application/json'}}).encode()
         for _ in range(14):
             L = self.lane(strong)
-            if L is None: return None
+            if L is None: return self.other(prompt, jpg, strong)
             try:
                 r = urllib.request.urlopen(urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{L['m']}:generateContent", data=body, headers={'x-goog-api-key': L['k'], 'Content-Type': 'application/json'}), timeout=120 if strong else 60)
                 t = json.load(r)['candidates'][0]['content']['parts'][0]['text']
@@ -137,7 +139,15 @@ class Judge:
                         d = re.search(r'"retryDelay": "(\d+)', txt); L['next'] = time.time() + max(10, int(d.group(1)) if d else 10)
             except Exception as e:
                 self.errs[type(e).__name__] += 1; time.sleep(1)
-        return {'verdict': None}
+        return self.other(prompt, jpg, strong) or {'verdict': None}
+
+    def other(self, prompt, jpg, strong):
+        """The free Gemini accounts are used up or busy: ask the rest of the Rolodex."""
+        ok = (lambda d: isinstance(d.get('outdated'), bool)) if strong else (lambda d: d.get('verdict') in ('redesign', 'maybe', 'skip', 'unseen'))
+        try: v, info = rolodex.ask_json(prompt, [jpg], valid=ok, skip=('gemini',) + (('claude',) if strong else ()))
+        except Exception as e: self.errs['rolodex: ' + str(e)[:80]] += 1; return None
+        v['by'] = info['model']; self.used[f"{info['model']}/{info['account']}"] += 1
+        return v
 
 
 def no_such_host(u):

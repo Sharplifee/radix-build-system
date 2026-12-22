@@ -91,7 +91,4 @@ LOOK_QUESTIONS = [
     ('placeholder_visible', 'Is there any placeholder, sample or lorem ipsum text, or a generic stock placeholder image?', False),
     ('pictures_ok', 'Are the pictures (if any) sharp and not stretched, squashed or badly cropped?', True),
 ]
-VISION_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']  # lite models answer in ~5 s; the full flash model took 60-90 s (measured Dec 20)
-# Gemini keys from Connor's saved keys list (credentials_registry ids), in order. 445 is reserved for Skipper and must never be used here.
-GEMINI_KEY_IDS = [478, 479, 482, 483, 484, 485]
-FORBIDDEN_KEY_IDS = {445}
+# Which AI looks at the page is decided by the shared Rolodex (rolodex/ai.py).

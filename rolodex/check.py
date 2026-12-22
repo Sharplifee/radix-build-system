@@ -53,3 +53,13 @@ def run(j):
 with ThreadPoolExecutor(8) as ex: res = list(ex.map(run, jobs))
 for n, pic, good, why, s in sorted(res, key=lambda r: (r[1], not r[2], r[0])): print('PIC ' if pic else 'WORD', 'LIVE' if good else 'dead', f'{s:4.1f}s', n, why)
 print('LIVE words', sum(r[2] and not r[1] for r in res), 'pictures', sum(r[2] and r[1] for r in res))
+
+# Drill: take the first choices away one by one and make sure the work still gets done by the next account.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from rolodex import ai
+order = ['claude', 'grok', 'groq', 'gemini', 'openrouter']
+for pic, ok in ((False, lambda d: str(d.get('answer')) == '12'), (True, lambda d: ok_v(json.dumps(d)))):
+    for n in range(len(order)):
+        out = tuple(order[:n])
+        try: a, i = ai.ask_json(V if pic else T, [b.getvalue()] if pic else [], valid=ok, skip=out); print('DRILL', 'pictures' if pic else 'words', 'without', out or 'nothing', '->', i['model'], i['account'], f"{i['seconds']}s", 'passed over', i['tried'])
+        except Exception as e: print('DRILL', 'pictures' if pic else 'words', 'without', out, '-> NOBODY', str(e)[:200])

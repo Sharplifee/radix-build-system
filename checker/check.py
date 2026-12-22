@@ -19,6 +19,8 @@ import urllib.error, urllib.parse, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rules as R  # noqa: E402
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
+from rolodex import ai as rolodex
 
 PROBE = open(os.path.join(HERE, 'probe.js'), encoding='utf-8').read()
 ORIGIN = 'https://radix-check.invalid'
@@ -600,19 +602,6 @@ def chk_not_chain(FX):
     return result(not probs, problems=probs, notes=notes)
 
 
-def gemini_keys(S):
-    keys = []
-    if os.environ.get('GEMINI_VISION_KEY'): keys.append(('env', os.environ['GEMINI_VISION_KEY']))
-    if S:
-        try:
-            ids = ','.join(str(i) for i in R.GEMINI_KEY_IDS if i not in R.FORBIDDEN_KEY_IDS)
-            rows = S.get(f'/rest/v1/credentials_registry?select=id,value&is_active=eq.true&id=in.({ids})')
-            order = {i: n for n, i in enumerate(R.GEMINI_KEY_IDS)}
-            keys += [(r['id'], r['value']) for r in sorted(rows, key=lambda r: order.get(r['id'], 99)) if r['id'] not in R.FORBIDDEN_KEY_IDS and r.get('value')]
-        except Exception: pass
-    return keys
-
-
 def chk_look(B, S, enabled):
     if not enabled: return result(None, 0, ['look check skipped (--no-vision)'], skipped=True)
     pc, ph = B['pc'].get('shot'), B['phone'].get('shot')
@@ -622,32 +611,19 @@ def chk_look(B, S, enabled):
               'Image 1 is the full page on a PC screen (1366 wide). Image 2 is the same page on a phone (390 wide). '
               'Answer every question true or false about what you see. Questions:\n' + '\n'.join(f'- {k}: {t}' for k, t, _ in qs) +
               '\nAlso give "worst" = the single most visible problem in a few words, or "" if none.')
-    schema = {'type': 'OBJECT', 'properties': {**{k: {'type': 'BOOLEAN'} for k, _, _ in qs}, 'worst': {'type': 'STRING'}}, 'required': [k for k, _, _ in qs] + ['worst']}
-    body = {'contents': [{'parts': [{'text': prompt}, {'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(pc).decode()}},
-                                    {'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(ph).decode()}}]}],
-            'generationConfig': {'temperature': 0, 'responseMimeType': 'application/json', 'responseSchema': schema}}
-    errs = []
-    for kid, key in gemini_keys(S):
-        for model in R.VISION_MODELS:
-            try:
-                r = urllib.request.urlopen(urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-                                           data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'x-goog-api-key': key}), timeout=30)
-                out = json.loads(r.read())
-                ans = json.loads(out['candidates'][0]['content']['parts'][0]['text'])
-                good = [k for k, _, want in qs if ans.get(k) is want]
-                probs = [f'{t.split("?")[0]}? answered {"yes" if ans.get(k) else "no"}' for k, t, want in qs if ans.get(k) is not want]
-                if probs and ans.get('worst'): probs.append(f'worst thing seen: {ans["worst"][:120]}')
-                frac = len(good) / len(qs)
-                if ans.get('visibly_broken') is True or ans.get('finished_professional') is False: frac = min(frac, 0.4)
-                # Connor, Dec 21 2026: a page that looks broken or unfinished never reaches a customer (hard fail)
-                severe = ans.get('visibly_broken') is True or ans.get('finished_professional') is False
-                return result(len(good) == len(qs), frac, probs, model=model, key_id=kid, answers=ans, severe=severe)
-            except urllib.error.HTTPError as e:
-                errs.append(f'{model}/{kid}: {e.code}')
-                if e.code in (400, 401, 403): break      # this key is no good; next key
-            except Exception as e:
-                errs.append(f'{model}/{kid}: {str(e)[:60]}')
-    return result(None, 0, [f'look check could not run: {"; ".join(errs[-3:]) or "no Gemini key found"}'], skipped=True)
+    prompt += '\nJSON shape: {' + ', '.join(f'"{k}": true|false' for k, _, _ in qs) + ', "worst": "..."}'
+    try:
+        ans, info = rolodex.ask_json(prompt, [pc, ph], valid=lambda d: all(isinstance(d.get(k), bool) for k, _, _ in qs))
+    except Exception as e:
+        return result(None, 0, [f'look check could not run: {str(e)[:200]}'], skipped=True)
+    good = [k for k, _, want in qs if ans.get(k) is want]
+    probs = [f'{t.split("?")[0]}? answered {"yes" if ans.get(k) else "no"}' for k, t, want in qs if ans.get(k) is not want]
+    if probs and ans.get('worst'): probs.append(f'worst thing seen: {str(ans["worst"])[:120]}')
+    frac = len(good) / len(qs)
+    # Connor, Dec 21 2026: a page that looks broken or unfinished never reaches a customer (hard fail)
+    severe = ans.get('visibly_broken') is True or ans.get('finished_professional') is False
+    if severe: frac = min(frac, 0.4)
+    return result(len(good) == len(qs), frac, probs, model=info['model'], key_id=info['account'], tried=info['tried'], answers=ans, severe=severe)
 
 
 def chk_ab(B, other_row, other_shot, version):

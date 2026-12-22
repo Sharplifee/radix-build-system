@@ -1,12 +1,6 @@
 """Site words for the builder (job 5): the business's OWN words, word for word (Connor, Dec 20, 2026: nothing is written or reworded).
 A model only chooses which of their lines goes in which spot, by line number; if no model answers, simple rules place them. Every answer goes through facts.check_text before it is used.
-Keys: taken from the environment, else from Connor's saved keys list (credentials_registry rows 436, 571, 572).
-Models, in order (all free to Connor, no per-build cost):
-  1. Groq   openai/gpt-oss-120b   (GROQ_API_KEY)
-  2. Groq   qwen/qwen3.8-27b      (same key, separate limit)
-  2b. Groq  openai/gpt-oss-20b    (same key, separate limit)
-  3. Cloudflare Workers AI  @cf/meta/llama-3.3-70b-instruct-fp8-fast  (CF_ACCOUNT_ID + CF_API_TOKEN)
-A model that is capped, down or answers badly is skipped and the next one is tried."""
+The model is picked by the shared Rolodex (rolodex/ai.py): Claude first, then every other saved account in turn."""
 import json, os, re, time, urllib.request, urllib.error, urllib.parse
 from facts import check_text, norm
 
@@ -52,88 +46,8 @@ def source_text(F, limit=9000):
         out += chunk
     return out
 
-# Where the keys come from when they are not in the environment: Connor's saved keys list
-# (credentials_registry), read with the SUPABASE_SERVICE_KEY the runner already has. No new Actions secrets needed.
-REGISTRY = {'CLAUDE_CODE_OAUTH_TOKEN': 577, 'XAI_API_KEY': 348, 'GROQ_API_KEY': 436, 'GROQ_API_KEY_2': 435, 'GROQ_API_KEY_3': 444, 'OPENROUTER_API_KEY': 66, 'OPENROUTER_API_KEY_2': 149, 'CF_ACCOUNT_ID': 571, 'CF_API_TOKEN': 572}
-_keys = {}
-LABELS = {'CLAUDE_CODE_OAUTH_TOKEN_2': 'Radix Designs – Claude plan token 2'}
-def key(name):
-    if os.environ.get(name): return os.environ[name]
-    if name in _keys: return _keys[name]
-    v = None
-    try:
-        U = os.environ['SUPABASE_URL'].rstrip('/'); K = os.environ['SUPABASE_SERVICE_KEY']
-        q = f"id=eq.{REGISTRY[name]}" if name in REGISTRY else 'label=eq.' + urllib.parse.quote(LABELS[name]) + '&is_active=eq.true'
-        req = urllib.request.Request(f"{U}/rest/v1/credentials_registry?select=value&{q}", headers={'apikey': K, 'Authorization': 'Bearer ' + K})
-        rows = json.loads(urllib.request.urlopen(req, timeout=20).read())
-        v = rows[0]['value'] if rows else None
-    except Exception:
-        v = None
-    _keys[name] = v
-    return v
-
-def _post(url, body, headers, timeout=90):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', **headers})
-    return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
-
-def _rotate(names, url, model, msgs, extra=None):
-    errs = []
-    for n in names:
-        k = key(n)
-        if not k: continue
-        body = {'model': model, 'messages': msgs, 'temperature': 0.2, 'response_format': {'type': 'json_object'}, **(extra or {})}
-        try:
-            r = _post(url, body, {'Authorization': 'Bearer ' + k, 'User-Agent': 'radix-builder'})
-            return r['choices'][0]['message']['content']
-        except Exception as e:
-            errs.append(str(e)[:40])
-    raise RuntimeError('all keys failed: ' + '; '.join(errs) if errs else 'no key')
-
-def _groq(model, msgs):
-    return _rotate(['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3'], 'https://api.groq.com/openai/v1/chat/completions',
-                   model, msgs, {'reasoning_effort': 'low'} if 'gpt-oss' in model else None)
-
-def _claude(model, msgs):
-    """Claude on Connor's own Claude plan, through Claude Code's sign-in token (no per-call bill)."""
-    import subprocess, shutil
-    if not shutil.which('claude'): raise RuntimeError('Claude Code not installed')
-    errs = []
-    for kn in ('CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN_2'):
-        tok = key(kn)
-        if not tok or not tok.startswith('sk-ant-oat'): continue
-        try: return _claude_once(model, msgs, tok)
-        except Exception as e: errs.append(str(e)[:60])
-    raise RuntimeError('Claude: ' + ('; '.join(errs) or 'no plan token'))
-
-def _claude_once(model, msgs, tok):
-    import subprocess
-    prompt = msgs[0]['content'] + '\n\n' + '\n\n'.join(m['content'] for m in msgs[1:]) + '\n\nAnswer with the JSON only.'
-    env = {**os.environ, 'CLAUDE_CODE_OAUTH_TOKEN': tok, 'ANTHROPIC_API_KEY': ''}
-    r = subprocess.run(['claude', '-p', '--model', model, '--output-format', 'json', '--max-turns', '1'], input=prompt, capture_output=True, text=True, timeout=120, env=env)
-    d = json.loads(r.stdout or '{}')
-    if d.get('is_error') or not d.get('result'): raise RuntimeError('Claude: ' + str(d.get('result') or r.stderr)[:80])
-    return d['result']
-
-def _grok(model, msgs):
-    return _rotate(['XAI_API_KEY'], 'https://api.x.ai/v1/chat/completions', model, msgs)
-
-def _openrouter(model, msgs):
-    return _rotate(['OPENROUTER_API_KEY', 'OPENROUTER_API_KEY_2'], 'https://openrouter.ai/api/v1/chat/completions', model, msgs)
-
-def _cloudflare(model, msgs):
-    a, t = key('CF_ACCOUNT_ID'), key('CF_API_TOKEN')
-    if not (a and t): raise RuntimeError('no Cloudflare keys')
-    r = _post(f'https://api.cloudflare.com/client/v4/accounts/{a}/ai/run/{model}',
-              {'messages': msgs, 'temperature': 0.4, 'max_tokens': 1800, 'response_format': {'type': 'json_object'}},
-              {'Authorization': 'Bearer ' + t})
-    res = r.get('result') or {}
-    if isinstance(res.get('response'), (dict, list)): return json.dumps(res['response'])
-    if res.get('response'): return res['response']
-    return res['choices'][0]['message']['content']
-
-MODELS = [('claude', 'claude-sonnet-5-5', _claude), ('xai', 'grok-4.20-0309-non-reasoning', _grok), ('xai', 'grok-4.7', _grok), ('groq', 'openai/gpt-oss-120b', _groq), ('groq', 'qwen/qwen3.8-27b', _groq), ('groq', 'openai/gpt-oss-20b', _groq),
-          ('openrouter', 'meta-llama/llama-3.3-70b-instruct:free', _openrouter), ('openrouter', 'openai/gpt-oss-120b:free', _openrouter),
-          ('cloudflare', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', _cloudflare)]
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
+from rolodex import ai as rolodex
 
 def _parse(txt):
     txt = re.sub(r'(?s)<think>.*?</think>', '', txt or '').strip()
@@ -261,17 +175,12 @@ def write(F, version, C, log=print):
     numbered = '\n'.join(f'{i}: {t}' for i, t in enumerate(L))[:14000]
     msgs = [{'role': 'system', 'content': SYSTEM},
             {'role': 'user', 'content': f"Business: {(F.get('lead') or {}).get('name') or F.get('site_name')} ({(F.get('lead') or {}).get('niche') or ''}). {VOICE.get(version, '')}\n\nSOURCE LINES:\n{numbered}"}]
-    tried = []
-    for prov, model, fn in MODELS:
-        t0 = time.time()
-        try:
-            txt = re.sub(r'(?s)<think>.*?</think>', '', fn(model, msgs) or '')
-            m = re.search(r'\{.*\}', txt, re.S)
-            c = assemble(json.loads(m.group(0)), L)
-            if not c['headline']: raise ValueError('no headline picked')
-            return c, {'model': model, 'mode': 'verbatim', 'seconds': round(time.time() - t0, 1), 'tried': tried}
-        except Exception as e:
-            tried.append(f'{model}: {str(e)[:80]}')
+    good = lambda d: bool(assemble(d, L)['headline'])
+    try:
+        d, info = rolodex.ask_json(msgs[0]['content'] + '\n\n' + msgs[1]['content'], valid=good)
+        return assemble(d, L), {'model': info['model'], 'account': info['account'], 'mode': 'verbatim', 'seconds': info['seconds'], 'tried': info['tried']}
+    except Exception as e:
+        tried = [str(e)[:300]]
     c = assemble(rule_pick(F, L), L)
     if not c['headline']: c['headline'] = L[0]
     return c, {'model': 'rules', 'mode': 'verbatim', 'seconds': 0, 'tried': tried}
