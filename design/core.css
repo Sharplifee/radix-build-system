@@ -105,3 +105,7 @@ body.rx{margin:0;background:var(--rx-bg);color:var(--rx-text);font-family:var(--
  .b5-callbar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:50;justify-content:center;align-items:center;min-height:52px;border-radius:max(8px,var(--rx-r-btn));background:var(--rx-accent);color:var(--rx-on-accent)!important;font-weight:700;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.28)}
 }
 @media(prefers-reduced-motion:reduce){.rx *{transition:none!important}html{scroll-behavior:auto}}
+/* prices, longer stories, photo sets of any size */
+.rx-price{float:right;margin-left:14px;font-family:var(--rx-font-body);font-size:.82em;font-weight:500;letter-spacing:0;color:var(--rx-accent-ink);white-space:nowrap}.s-tiles .rx-price{color:inherit}
+.b5-txt>p+p{margin-top:1em}
+.g-grid .b5-gal.n2,.g-grid .b5-gal.n4{grid-template-columns:1fr 1fr}.g-grid .b5-gal.n2 figure,.g-grid .b5-gal.n4 figure{aspect-ratio:4/3}

@@ -54,9 +54,14 @@ with ThreadPoolExecutor(8) as ex: res = list(ex.map(run, jobs))
 for n, pic, good, why, s in sorted(res, key=lambda r: (r[1], not r[2], r[0])): print('PIC ' if pic else 'WORD', 'LIVE' if good else 'dead', f'{s:4.1f}s', n, why)
 print('LIVE words', sum(r[2] and not r[1] for r in res), 'pictures', sum(r[2] and r[1] for r in res))
 
-# Drill: take the first choices away one by one and make sure the work still gets done by the next account.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rolodex import ai
+for m in ('claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'):
+    for i in ai.CLAUDE:
+        t = time.time()
+        try: print('CLAUDE', m, i, ai._call('claude', ai._load()[i], m, V, [b.getvalue()], 90)[:80].replace('\n', ' '), f'{time.time() - t:.0f}s')
+        except Exception as e: print('CLAUDE', m, i, 'FAILED', str(e)[:160])
+# Drill: take the first choices away one by one and make sure the work still gets done by the next account.
 order = ['claude', 'grok', 'groq', 'gemini', 'openrouter']
 for pic, ok in ((False, lambda d: str(d.get('answer')) == '12'), (True, lambda d: ok_v(json.dumps(d)))):
     for n in range(len(order)):

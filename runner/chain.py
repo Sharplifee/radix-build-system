@@ -8,7 +8,7 @@ Usage:
   chain.py --plan <n>             recover stuck jobs, then print a JSON list of up to n queued job ids, oldest first
   chain.py --summary [YYYY-MM-DD] write the daily summary row for that Mountain-time day (default: yesterday)
 Needs SUPABASE_URL and SUPABASE_SERVICE_KEY."""
-import os, sys, re, json, time, subprocess, tempfile, urllib.request, urllib.parse, datetime
+import os, sys, re, json, time, shutil, subprocess, tempfile, urllib.request, urllib.parse, datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 U = os.environ['SUPABASE_URL'].rstrip('/'); K = os.environ['SUPABASE_SERVICE_KEY']
@@ -138,12 +138,14 @@ def chain(J, times):
             log(lead_id, 'read_fallback', True, {'note': 'site read failed; building from the lead record only', 'reason': reason}, job_id)
     times['read'] = round(time.time() - t, 1)
     ff = fs[0].get('facts') or {}
+    if not ff.get('brief') and not (ff.get('skip') or {}).get('skip'): raise RuntimeError('nobody could judge this business just now, so nothing was guessed')      # tried again later
     if str(ff.get('not_ready_reason') or '').startswith('they say'):   # closed, or not taking customers: not a lead, so it leaves the Leads list
         try:
             p = (api('/rest/v1/lead_engine_leads?select=profile&id=eq.' + q(lead_id)) or [{}])[0].get('profile') or {}
             api('/rest/v1/lead_engine_leads?id=eq.' + q(lead_id), 'PATCH', {'profile': {**p, 'closed': ff['not_ready_reason']}}, 'return=minimal')
         except Exception as e: log(lead_id, 'not_a_lead', False, {'error': str(e)[:160]}, job_id)
-    if ff.get('builder_ready') is False and not (ff.get('skip') or {}).get('skip'): raise Final('Not enough to build from: ' + str(ff.get('not_ready_reason') or 'nothing usable was found online'))
+    if (ff.get('skip') or {}).get('skip'): raise Final(f"Not a Radix lead: {ff['skip'].get('reason')}. {(ff.get('chain') or {}).get('why') or ''}".strip())
+    if ff.get('builder_ready') is False: raise Final('Not built: ' + str(ff.get('not_ready_reason') or 'nothing usable was found online'))
 
     # The look comes only from the designs Connor has picked. Decide once for this business which of them suit it.
     from design import references as REFS
@@ -156,18 +158,20 @@ def chain(J, times):
     # 2-3. Build a and b; check each; one rebuild with the problems passed along on a fail.
     bpath, b_stand = builder(); cpath, c_stand = checker()
     if b_stand or c_stand: log(lead_id, 'standins', True, {'builder': 'stand-in' if b_stand else 'real', 'checker': 'stand-in' if c_stand else 'real'}, job_id)
-    work = tempfile.mkdtemp(prefix=f'rx{job_id}-'); passed = {}; problems_by_v = {}
+    work = tempfile.mkdtemp(prefix=f'rx{job_id}-'); passed = {}; problems_by_v = {}; first = ''
     for v in ('a', 'b'):
-        sid = site_id(L, v); f = os.path.join(work, sid + '.html'); problems = []
+        sid = site_id(L, v); f = os.path.join(work, sid + '.html'); problems = []; kept = None
         for attempt in (1, 2, 3):   # third try: a different style
             set_job(job_id, status='building'); t = time.time()
             env = {'RX_SITE_ID': sid, 'RX_PLAN': json.dumps(design)}
+            if v == 'b' and first: env['RX_FIRST'] = first      # so the second version can lead from a different angle
             if problems: env['RX_PROBLEMS'] = json.dumps(problems)
             if attempt == 3:
-                if str(problems[0] if problems else '').startswith('builder failed'): break
+                if kept or str(problems[0] if problems else '').startswith('builder failed'): break
                 env['RX_OTHER_STYLE'] = '1'
             rc, out, err, sec = cmd(['python3', bpath, '--lead', lead_id, '--version', v, '--out', f], env=env)
             times[f'build_{v}{attempt}'] = sec
+            if rc != 0 and kept: break
             if rc != 0 or not os.path.exists(f):
                 problems = [f'builder failed: {last_line(err or out) or "exit " + str(rc)}']
                 log(lead_id, f'build_{v}', False, {'attempt': attempt, 'rc': rc, 'seconds': sec, 'error': problems[0]}, job_id); continue
@@ -179,8 +183,17 @@ def chain(J, times):
             except Exception: verdict = {'pass': False, 'score': 0, 'problems': [f'checker gave no JSON: {last_line(err or out)}']}
             ok = rc == 0 and verdict.get('pass') is True
             log(lead_id, f'check_{v}', ok, {'attempt': attempt, 'seconds': sec, 'score': verdict.get('score'), 'problems': verdict.get('problems', [])[:12]}, job_id)
-            if ok: passed[v] = (sid, f, verdict.get('score')); break
+            if ok:
+                # Good enough to publish. If the inspector still says something important is missing, one more try; the better page is kept.
+                if kept and (verdict.get('score') or 0) < kept[2]: break
+                keep = f + f'.{attempt}'; shutil.copy(f, keep); kept = (sid, keep, verdict.get('score') or 0)
+                if verdict.get('missing') and attempt == 1: problems = ['missing: ' + str(x) for x in verdict['missing']]; continue
+                break
+            if kept: break
             problems = verdict.get('problems') or ['checker failed with no reason']
+        if kept:
+            passed[v] = kept
+            if v == 'a': first = f + '.json'
         if v not in passed: problems_by_v[v] = problems
 
     # 4. Publish what passed; record links on the job and the lead's pipeline row.

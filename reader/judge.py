@@ -46,7 +46,7 @@ HOSTED = (r'facebook|instagram|linktr|google|yelp|square\.site|squareup|wixsite|
 
 
 def chain_check(lead):
-    """Returns {'is_chain': bool, 'maybe': bool, 'reasons': [...]}. Only is_chain=True means skip."""
+    """Clues that a lead may be part of something bigger. Never a verdict: understand.py weighs them with everything else."""
     name = norm_name(lead.get('name'))
     reasons, strong, weak = [], False, False
     padded = f' {name} '
@@ -80,7 +80,8 @@ def chain_check(lead):
                 strong = True
         except Exception:
             pass
-    return {'is_chain': strong, 'maybe': weak and not strong, 'reasons': reasons}
+    # clues only (Dec 22 2026): half of the live name matches were wrong (Allstate Concrete Pumping, Beto's Tires). reader/understand.py decides
+    return {'is_chain': False, 'maybe': strong or weak, 'reasons': reasons}
 
 
 def is_california(lead):
@@ -132,20 +133,18 @@ def completeness(f):
 
 
 def builder_ready(f, score):
-    b = f.get('business') or {}
-    contact = bool(f.get('phones') or f.get('emails') or b.get('address'))
+    """Ready unless it is not a lead, can't be contacted, or the brief says an honest page could not be made. score is only a report."""
+    b = f.get('business') or {}; br = f.get('brief')
     if (f.get('skip') or {}).get('skip'):
         return False, (f['skip'].get('reason'))
-    if not b.get('name') or not b.get('type'):
-        return False, 'missing name or business type'
-    if not contact:
+    if not b.get('name'):
+        return False, 'missing the business name'
+    if not (f.get('phones') or f.get('emails') or b.get('address') or f.get('social')):
         return False, 'no way to contact the business'
-    own = sum(len(x) for p in f.get('pages') or [] for x in (p.get('text') or []) + [h.get('t') or '' for h in p.get('headings') or []]) + sum(len(x) for x in f.get('about_text') or [])
-    said = ' '.join([f.get('description') or ''] + (f.get('about_text') or []))
-    if re.search(r'(?i)\b(?:not|no longer)\b[^.!?]{0,25}\b(?:taking|accepting)\b[^.!?]{0,15}\bnew (?:clients|customers|patients)|permanently closed|closed (?:our|my) doors|gone out of business', said):
-        return False, 'they say they are closed or not taking new customers'
-    if own < 300:
-        return False, f'only {own} characters of their own words could be found online, not enough to build from'
-    if score < 40:
-        return False, f'completeness {score} is under 40'
+    if not br:
+        return False, 'not judged yet'
+    if br['open'] in ('closed', 'not taking customers'):
+        return False, 'they say they are ' + ('closed' if br['open'] == 'closed' else 'not taking new customers')
+    if not br['buildable']:
+        return False, br.get('why_not') or 'too little could be found online to build an honest page'
     return True, None

@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - run: pip install -q playwright && python3 -m playwright install --with-deps chromium >/dev/null
+      - run: npm i -g -s @anthropic-ai/claude-code && pip install -q pillow playwright && python3 -m playwright install --with-deps chromium >/dev/null
       - name: Read each business
         env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEADS: '${{ inputs.lead_ids }}', BATCH: '${{ inputs.batch }}', WORKERS: '${{ inputs.workers }}', MAX: '${{ inputs.max }}' }
         run: |

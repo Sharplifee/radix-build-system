@@ -101,10 +101,10 @@ THE BUSINESS
 THE PICKED DESIGNS (picture 1 shows the top of each one with its number{more})
 {refs}
 
-Judge by what would look right to this business's own customers: its mood, how formal or friendly it is, its price level, whether it has strong photos to carry an image-led page, how much it has to say, who walks in the door. The label a design was filed under is only where it was found. It is a hint, never a rule: a motorcycle brand's layout can be perfect for an auto shop or a gym, a skincare layout for a dentist or a bakery. Do not favor a design just because it is first, bold, or from the same trade.
+Look at the business first and picture the site its own customers would trust and enjoy: its mood, how formal or friendly it is, its price level, what its photos can and cannot carry, how much it has to say or list, who walks in the door. Then look for the design that gets there most naturally. The label a design was filed under is only where it was found, never a rule about who it is for. Do not favor a design because it is first, plain, safe, bold, or from the same trade; a design that would suit almost anyone is not automatically the one that suits this business best.
 Give every design a fit from 0 to 10 for this business (6 or more means you would be happy to show the owner that site).
-Then choose two, best first, that suit it AND look clearly different from each other. If only one scores 6 or more, choose just that one. If none does, choose none.
-For each chosen design say how to adapt it to this business, changing only what this business needs (few photos: not an image-led top or gallery; food, people, colorful work: keep photos natural, not black-and-white or darkened; gentle trades: normal capitals, not all caps). Leave "adapt" empty when the design already fits. Allowed changes and values:
+Then choose up to three, best first, that suit it. The first two are the two versions the owner will compare, so they must look clearly different from each other; the third is a spare. If only one design suits, list it twice, with the second one adapted into a clearly different arrangement that also suits this business. If none does, choose none.
+For each one say how to adapt it to this business. Change what this business's photos, words, customers or mood call for, and keep what already works. Leave "adapt" empty when the design already fits. Allowed changes and values:
 {adapt}
 Also for each: "opens": "light" or "dark", whichever suits this business best, and "order": the best order for this business of "services","about","gallery","proof".
 JSON shape: {{"fit": {{"724": 4}}, "chosen": [{{"id": 724, "why": "one plain sentence about this business", "opens": "light", "order": ["services","about","gallery","proof"], "adapt": {{"photo_treatment": "natural"}}}}]}}'''
@@ -123,22 +123,27 @@ def _sheet(pics, w=420, h=300, cols=4):
 
 def _describe(F):
     L = F.get('lead') or {}; biz = F.get('business') or {}; words = []
-    for p in F.get('pages') or []: words += [h.get('t') or '' for h in p.get('headings') or []][:12] + (p.get('text') or [])[:14]
-    words = (F.get('about_text') or [])[:4] + words; txt = ''
+    for p in F.get('pages') or []: words += [h.get('t') or '' for h in p.get('headings') or []][:20] + (p.get('text') or [])[:30]
+    words = (F.get('about_text') or [])[:8] + words; txt = '' 
     for x in dict.fromkeys(re.sub(r'\s+', ' ', str(x)).strip() for x in words):
-        if len(txt) > 2200: break
+        if len(txt) > 6000: break
         if len(x) > 12: txt += '- ' + x[:260] + '\n'
     photos = [i for i in F.get('images') or [] if (i.get('w') or 0) >= 480]
     big = sum((i.get('w') or 0) >= 1240 and (i.get('w') or 0) >= (i.get('h') or 0) for i in photos)
     out = [f"Name: {L.get('name') or F.get('site_name')}", f"What it is: {biz.get('type_read') or L.get('niche') or 'not known'}", f"Town: {L.get('city') or ''}"]
-    if L.get('rating'): out.append(f"Google rating: {L.get('rating')} from {L.get('reviews')} reviews")
+    if biz.get('rating'): out.append(f"Google rating: {biz['rating']} from {biz.get('reviews')} reviews")
+    if F.get('brief'):
+        from reader.understand import for_prompt
+        out.append(for_prompt(F['brief']))
+    n = len(F.get('services') or [])
+    if n: out.append(f"Services or products listed: {n}, {sum(bool(x.get('price')) for x in F['services'])} with prices")
     out.append(f'Usable photos: {len(photos)}, of which large enough to fill the screen: {big}'); out.append('Its own words:\n' + (txt or '(very little found)'))
     return '\n'.join(out), photos
 
 
 def plan(F):
     """Looks at one business and at every design picked right now, and decides which suit it and how to adapt them.
-    -> [{'id','why','opens','order','adapt'}], best first (one or two). Raises NoPicks when the list is empty or nothing suits."""
+    -> [{'id','why','opens','order','adapt'}], best first (up to three). Raises NoPicks when the list is empty or nothing suits."""
     from rolodex import ai
     from PIL import Image
     refs = live()
@@ -151,8 +156,8 @@ def plan(F):
     mine = []
     try:
         sys.path.insert(0, os.path.join(ROOT, 'builder')); import build as B
-        for i in photos[:14]:
-            if len(mine) == 8: break
+        for i in photos[:20]:
+            if len(mine) == 12: break
             try: mine.append((len(mine) + 1, Image.open(io.BytesIO(B.fetch('stored:' + i['stored'] if i.get('stored') else i['src'])[0])).convert('RGB')))
             except Exception: pass
     except ImportError: pass
@@ -164,7 +169,7 @@ def plan(F):
     allowed = '\n'.join(f'"{k}": ' + ' | '.join(v for v, _ in SE.FIELDS[k]) for k in ADAPT); ids = set(recs)
     def ok(d):
         ch = d.get('chosen')
-        return isinstance(ch, list) and isinstance(d.get('fit'), dict) and set(map(str, d['fit'])) >= ids and len({str(x.get('id')) for x in ch}) == len(ch) <= 2 and all(
+        return isinstance(ch, list) and isinstance(d.get('fit'), dict) and set(map(str, d['fit'])) >= ids and len(ch) <= 3 and len({(str(x.get('id')), json.dumps(x.get('adapt') or {}, sort_keys=True)) for x in ch}) == len(ch) and all(
             str(x.get('id')) in ids and x.get('opens') in ('light', 'dark') and sorted(x.get('order') or []) == sorted(SE.BLOCKS) and
             all(k in ADAPT and v in {o for o, _ in SE.FIELDS[k]} for k, v in (x.get('adapt') or {}).items()) for x in ch)
     a, info = ai.ask_json(PLAN.format(biz=biz, refs='\n'.join(lines), adapt=allowed, more='; picture 2 shows photos this business already has' if mine else ''), pics, valid=ok, timeout=150)
@@ -173,23 +178,45 @@ def plan(F):
     if not got:
         L = F.get('lead') or {}
         raise NoPicks(f"none of the {len(refs)} picked designs suits {L.get('name') or 'this business'} ({(F.get('business') or {}).get('type_read') or L.get('niche') or 'type not known'}). It needs a design pick closer to it")
-    # a third look for when one is turned down: the next best that still suits
-    for k in sorted(fit, key=lambda k: -fit[k]):
-        if len(got) >= 3: break
-        if fit[k] >= MIN_FIT and k not in {g['id'] for g in got}: got.append({'id': k, 'fit': fit[k], 'why': 'next best fit', 'opens': got[0]['opens'], 'order': got[0]['order'], 'adapt': {}})
     for g in got: g['model'] = info['model']
     return got
 
 
-def choose(F, version, other=False, ready=None):
-    """The style for version a or b, from a plan already made for this lead (ready) or a new one."""
+REFIT = '''A page for this small business was built from a design and then turned down by the person who inspected it. Decide which layout settings to change so the next try fixes it, keeping the spirit of the design. Change nothing that is not part of the problem; if the settings cannot fix it, change nothing.
+
+THE BUSINESS
+{biz}
+
+WHY IT WAS TURNED DOWN
+{probs}
+
+SETTINGS NOW
+{now}
+
+Allowed changes and values:
+{allowed}
+JSON shape: {{"adapt": {{"hero": "split"}}, "why": "short"}}'''
+
+def refit(F, rec, x, problems):
+    """The last try was turned down: let someone read why and adjust the design, instead of building the same page again."""
+    from rolodex import ai
+    now = {k: (x.get('adapt') or {}).get(k, rec[k]) for k in ADAPT}
+    a, _ = ai.ask_json(REFIT.format(biz=_describe(F)[0][:3000], probs='\n'.join('- ' + str(p)[:300] for p in problems[:10]), now=json.dumps(now), allowed='\n'.join(f'"{k}": ' + ' | '.join(v for v, _ in SE.FIELDS[k]) for k in ADAPT)),
+                       valid=lambda d: isinstance(d.get('adapt'), dict) and all(k in ADAPT and v in {o for o, _ in SE.FIELDS[k]} for k, v in d['adapt'].items()))
+    return {**x, 'adapt': {**(x.get('adapt') or {}), **a['adapt']}, 'why': x['why'] + (f" (changed after a turned-down try: {str(a.get('why') or '')[:120]})" if a['adapt'] else '')}
+
+
+def choose(F, version, other=False, ready=None, problems=None):
+    """The style for version a or b, from a plan already made for this lead (ready) or a new one. problems: why the last try was turned down."""
     refs = {str(r['id']): r for r in live()}
     p = ready if ready and all(x['id'] in refs for x in ready) else plan(F)        # a design turned off since: decide again
-    n = (0 if version == 'a' else 1) + (2 if other else 0)
-    x = p[n] if n < len(p) else p[n % len(p)]; again = n >= len(p)                  # fewer suitable designs than looks needed
+    n = 2 if other else 0 if version == 'a' else 1
+    x = p[n] if n < len(p) else p[n % len(p)]; again = n >= len(p) and len(p) < 3    # fewer suitable looks than needed: the same design turned round
     ref = refs.get(x['id'])
     if not ref: raise RuntimeError('the chosen design was turned off just now')
-    return SE.make(ref, study(ref), flip=again, adapt=x), ref, x
+    rec = study(ref)
+    if problems and not other: x = refit(F, rec, x, problems)
+    return SE.make(ref, rec, flip=again, adapt=x), ref, x
 
 
 if __name__ == '__main__':

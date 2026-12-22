@@ -8,7 +8,7 @@ def check(name, ok):
 def raises(kind, f):
     try: f(); return False
     except kind as ex: print('     says:', ex); return True
-F = {'lead': {'name': 'Sample Plumbing', 'niche': 'plumber', 'city': 'Orem', 'rating': 4.8, 'reviews': 90}, 'about_text': ['We are a family plumbing company fixing leaks, drains and water heaters since 1998.'], 'images': [], 'pages': []}
+F = {'lead': {'name': 'Sample Plumbing', 'niche': 'plumber', 'city': 'Orem'}, 'business': {'rating': 4.8, 'reviews': 90}, 'about_text': ['We are a family plumbing company fixing leaks, drains and water heaters since 1998.'], 'images': [], 'pages': []}
 R.live = lambda: []; check('empty list stops the build', raises(R.NoPicks, lambda: R.plan(F))); R.live = lambda: refs
 if refs:
     try:

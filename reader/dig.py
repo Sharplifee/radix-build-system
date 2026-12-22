@@ -9,6 +9,7 @@ Source today: Apify (key row 26). Meta's own tools go first once a working Meta 
 Stories need a signed-in account and expire in 24 hours, so they are not read.
 """
 import io, json, os, re, time, urllib.parse, urllib.request
+from .understand import same_business as ask_same
 from .common import api, log, store_image, PHONE_RX, EMAIL_RX, BAD_EMAIL, digits10
 
 _key = None
@@ -89,7 +90,14 @@ def keep_image(lead_id, src, alt, n):
     if not path: return None
     return {'src': src, 'stored': path, 'alt': alt[:160], 'w': w, 'h': h, 'source': 'social'}
 
-def dig(lead_id, name, city, social, max_posts=30, max_images=24, phone=None):
+def theirs(name, city, kind, phone, p, title, page_phone, about):
+    """A matching phone settles it. Otherwise someone reads the page and decides; the name rule is only for when nobody can answer."""
+    if not p: return True
+    if digits10(phone) and digits10(phone) == digits10(page_phone): return True
+    a = ask_same(f'{name}, {kind or "business"}, {city or "town not known"}, phone {phone or "not known"}', json.dumps({'title': title, 'about': about, 'phone': page_phone, 'address': p.get('address') or p.get('businessAddress'), 'category': p.get('categories') or p.get('businessCategoryName')}, default=str)[:1500])
+    return same_business(name, title, phone, page_phone) if a is None else a
+
+def dig(lead_id, name, city, social, max_posts=30, max_images=24, phone=None, kind=None):
     t0 = time.time()
     social = {k: v for k, v in (social or {}).items() if v}
     got = {'phones': [], 'emails': [], 'about': [], 'posts': [], 'images': [], 'websites': [], 'social': {}, 'rating': None, 'categories': [], 'notes': []}
@@ -102,7 +110,7 @@ def dig(lead_id, name, city, social, max_posts=30, max_images=24, phone=None):
     if fb:
         try:
             p = (actor('apify~facebook-pages-scraper', {'startUrls': [{'url': fb}]}) or [{}])[0]
-            if not same_business(name, p.get('title') or p.get('pageName'), phone, p.get('phone')):
+            if not theirs(name, city, kind, phone, p, p.get('title') or p.get('pageName'), p.get('phone'), p.get('intro')):
                 got['notes'].append(f"that Facebook page is another business: {p.get('title')}"); got['wrong_facebook'] = True; got['social'].pop('facebook', None); social.pop('facebook', None); fb = None; p = {}
             for k in ('intro',):
                 if p.get(k): got['about'].append(_clean(p[k]))
@@ -131,6 +139,8 @@ def dig(lead_id, name, city, social, max_posts=30, max_images=24, phone=None):
         handle = re.sub(r'.*instagram\.com/', '', ig).strip('/').split('/')[0].split('?')[0]
         try:
             p = (actor('apify~instagram-profile-scraper', {'usernames': [handle]}) or [{}])[0]
+            if not theirs(name, city, kind, phone, p, p.get('fullName') or handle, p.get('businessPhoneNumber'), p.get('biography')):
+                got['notes'].append(f'that Instagram page is another business: {handle}'); got['wrong_instagram'] = True; got['social'].pop('instagram', None); ig = None; p = {}
             if p.get('biography'): got['about'].append(_clean(p['biography']))
             if p.get('externalUrl') and own_site(p['externalUrl']): got['websites'].append(p['externalUrl'])
             if p.get('businessCategoryName'): got['categories'].append(p['businessCategoryName'])
@@ -139,7 +149,7 @@ def dig(lead_id, name, city, social, max_posts=30, max_images=24, phone=None):
         except Exception as e:
             got['notes'].append('instagram profile: ' + str(e)[:100])
         try:
-            for post in actor('apify~instagram-post-scraper', {'username': [handle], 'resultsLimit': max_posts}):
+            for post in (actor('apify~instagram-post-scraper', {'username': [handle], 'resultsLimit': max_posts}) if ig else []):
                 t = _caption(post.get('caption'))
                 if len(t) >= 20: got['posts'].append({'text': t, 'from': 'instagram', 'url': post.get('url')})
                 for u in [post.get('displayUrl')] + list(post.get('images') or [])[:3]:

@@ -36,7 +36,8 @@ def osm_lookup(lead):
     name, city = lead.get('name') or '', lead.get('city') or ''
     if not name:
         return None
-    q = f'{name}, {city}, Utah' if city else f'{name}, Utah'
+    st = re.search(r',\s*([A-Z]{2})\b(?:\s+\d{5})?', lead.get('address') or '')
+    q = ', '.join(x for x in (name, city, st.group(1) if st else 'Utah') if x)
     url = NOMINATIM + '?' + urllib.parse.urlencode({'q': q, 'format': 'jsonv2', 'limit': 3, 'extratags': 1,
                                                      'addressdetails': 1, 'countrycodes': 'us'})
     _polite_wait()

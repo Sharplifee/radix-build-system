@@ -30,7 +30,8 @@ def site_id(name, lead_id, version):
 
 # ---------- images ----------
 STOCK = re.compile(r'adobestock|shutterstock|istock|gettyimages|depositphotos|dreamstime|123rf|stock[-_]?photo|unsplash|pexels|bigstock', re.I)
-SKIP = re.compile(r'logo|icon|favicon|badge|award|flag|sprite|placeholder|spinner|loader|footer|made-with|pixel|blank|avatar|emoji|/svg/|\.svg(\?|$)|\.gif(\?|$)|cropped-.*-(32|180|192|270)x', re.I)
+# Only what can never be a photo. Whether a real picture belongs on the page is decided by looking at it, not by its file name.
+SKIP = re.compile(r'favicon|sprite|spinner|/loader|made-with|/emoji/|/svg/|\.svg(\?|$)|\.gif(\?|$)|cropped-.*-(32|180|192|270)x', re.I)
 SKIP_ALT = re.compile(r'logo|award|magazine|association|academy|certif|member|badge|made with|best of', re.I)
 
 _slow = {}   # a site that stops answering is not asked for every picture in turn
@@ -66,12 +67,12 @@ def candidate_images(F):
         if not src or not (src.startswith('http') or src.startswith('stored:')): return
         k = base_key(src)
         if k in seen: return
-        if STOCK.search(src) or SKIP.search(src) or SKIP_ALT.search(alt or ''): return
+        if STOCK.search(src) or SKIP.search(src): return
         seen.add(k); out.append((prio, src, alt or ''))
     add(F.get('og_image'), '', 3)
     imgs = sorted(F.get('images') or [], key=lambda i: -(i.get('w') or 0) * (i.get('h') or 0))
     for i in imgs:
-        if (i.get('w') or 0) >= 480 and (i.get('h') or 0) >= 300: add('stored:' + i['stored'] if i.get('stored') else i.get('src'), '' if i.get('stored') else i.get('alt'), 2)
+        if i.get('kind') != 'logo' and (i.get('w') or 0) >= 480 and (i.get('h') or 0) >= 300: add('stored:' + i['stored'] if i.get('stored') else i.get('src'), '' if i.get('stored') else i.get('alt'), 2)
     for b in F.get('background_images') or []:
         if not re.search(r'paper|texture|pattern|bg\.|-bg|overlay|gradient', b, re.I): add(b, '', 1)
     for i, x in enumerate(out):
@@ -133,7 +134,7 @@ def upload(path, data, ctype):
     urllib.request.urlopen(req, timeout=60).read()
     return f'{U}/storage/v1/object/public/radix-sites/{path}'
 
-def gather_images(F, sid, do_upload, maxn=12):
+def gather_images(F, sid, do_upload, maxn=28):
     """Business's own photos only, copied under the site id so the page does not need the old site."""
     got = []; notes = []
     for prio, src, alt, kind in candidate_images(F):
@@ -145,45 +146,47 @@ def gather_images(F, sid, do_upload, maxn=12):
             if w < 480 or h < 300 or w / h > 3.2 or h / w > 2.2: notes.append('skipped size ' + src[-40:]); continue
             hsh = hashlib.sha1(data).hexdigest()[:10]
             ah = ahash(data)
-            if text_heavy(words_in_photo(data)): notes.append('skipped photo with words in it ' + src[-40:]); continue
+            words = words_in_photo(data)      # a clue for the photo step: a shop sign or a truck with their name on it is a good photo, a flyer is not
             if any(x['hash'] == hsh or bin(x['ahash'] ^ ah).count('1') <= 8 for x in got): notes.append('skipped near-duplicate ' + src[-40:]); continue
             url = upload(f'{sid}/img-{hsh}.webp', data, 'image/webp') if do_upload else src
             orig = next((i.get('src') for i in F.get('images') or [] if src == 'stored:' + str(i.get('stored'))), src) if src.startswith('stored:') else src
             if not do_upload and src.startswith('stored:'): url = orig
-            got.append({'url': url, 'w': w, 'h': h, 'alt': alt, 'hash': hsh, 'ahash': ah, 'src': orig, 'kind': kind, 'data': data})
+            got.append({'url': url, 'w': w, 'h': h, 'alt': alt, 'hash': hsh, 'ahash': ah, 'src': orig, 'kind': kind, 'data': data, 'words': words or []})
         except Exception as ex:
             notes.append(f'image failed {src[-40:]}: {str(ex)[:40]}')
     return got, notes
 
-def choose_photos(imgs, name, kind, keep=7):
-    """Someone looks at the photos before they go on the page: best one first, unsuitable ones left out."""
-    if len(imgs) < 2: return imgs[:keep], None
-    from PIL import Image, ImageDraw
-    try:
-        W = 240; rows = (len(imgs) + 3) // 4; sheet = Image.new('RGB', (4 * W, rows * W), 'white'); d = ImageDraw.Draw(sheet)
-        for n, i in enumerate(imgs):
-            im = Image.open(io.BytesIO(i['data'])).convert('RGB'); im.thumbnail((W - 8, W - 8)); x, y = (n % 4) * W + 4, (n // 4) * W + 4
-            sheet.paste(im, (x, y)); d.rectangle((x, y, x + 34, y + 24), fill='black'); d.text((x + 9, y + 6), str(n + 1), fill='white')
-        o = io.BytesIO(); sheet.save(o, 'JPEG', quality=85)
-        ok = lambda a: isinstance(a.get('leave_out'), list) and (a.get('best') is None or isinstance(a.get('best'), int))
-        a, info = copy_writer.rolodex.ask_json(
-            f'These numbered photos were posted by a small business: {name} ({kind}). They are candidates for its new website. '
-            'leave_out = the numbers of photos that do not belong on a professional site for this business: accidents or injuries, flyers, ads, memes, screenshots, words or stickers laid over the picture, '
-            'strips cut off another picture, blurry or dark photos, or subjects that have nothing to do with this business. Photos of its work, products, place, team or customers belong. '
-            'best = the number of the single best photo for the top of the page, or null. JSON shape: {"best": 3, "leave_out": [1, 5]}', [o.getvalue()], valid=ok)
-        out = {int(x) for x in a['leave_out'] if str(x).isdigit()}
-        good = [i for n, i in enumerate(imgs, 1) if n not in out]
-        b = a.get('best')
-        if b and 1 <= b <= len(imgs) and b not in out: good.sort(key=lambda i: i is not imgs[b - 1])
-        return good[:keep], {'model': info['model'], 'shown': len(imgs), 'left_out': len(imgs) - len(good), 'best': b}
-    except Exception as ex:
-        return imgs[:keep], {'error': str(ex)[:150]}
+def choose_photos(imgs, name, brief, keep=14, problems=None):
+    """Someone who knows the business looks at its photos: puts them in order, says which can carry the top, leaves out what doesn't belong."""
+    if not imgs: return [], None
+    from PIL import Image, ImageDraw, ImageFont
+    from reader.understand import for_prompt
+    W = 300; rows = (len(imgs) + 4) // 5; sheet = Image.new('RGB', (5 * W, rows * W), 'white'); d = ImageDraw.Draw(sheet)
+    try: fnt = ImageFont.load_default(20)
+    except TypeError: fnt = None
+    for n, i in enumerate(imgs):
+        im = Image.open(io.BytesIO(i['data'])).convert('RGB'); im.thumbnail((W - 8, W - 8)); x, y = (n % 5) * W + 4, (n // 5) * W + 4
+        sheet.paste(im, (x, y)); d.rectangle((x, y, x + 36, y + 26), fill='black'); d.text((x + 7, y + 1), str(n + 1), fill='white', font=fnt)
+    o = io.BytesIO(); sheet.save(o, 'JPEG', quality=86)
+    info_l = '\n'.join(f"{n}: {i['w']}x{i['h']}" + (f', described as "{i["alt"][:80]}"' if i.get('alt') else '') + (f", words seen in it: {' '.join(i['words'][:10])[:90]}" if i.get('words') else '') for n, i in enumerate(imgs, 1))
+    ids = set(range(1, len(imgs) + 1))
+    ok = lambda a: isinstance(a.get('use'), list) and set(a['use']) <= ids and len(set(a['use'])) == len(a['use']) and isinstance(a.get('top'), list) and set(a['top']) <= set(a['use'])
+    ask = (f'These numbered photos were published by one small business. You are choosing the photos for its new website.\n\nTHE BUSINESS\n{name}\n{for_prompt(brief)}\n\nTHE PHOTOS\n{info_l}\n\n'
+           '"use" = the photos that belong on the page, best first, up to ' + str(keep) + '. Think about what this business\'s customers want to see: its work, products, place, people. Aim for a varied set; of several near-identical shots take the best. '
+           'A sign, truck, shirt or menu board with the business\'s own name is a good photo. Leave out what an owner would not want on their site: accidents, flyers, ads, memes, screenshots, text or stickers laid over a picture, slivers cut from another picture, logos and award graphics, blurry or dark shots, other companies, generic stock pictures, or things that have nothing to do with this business. A few good photos beat many weak ones.\n'
+           '"top" = those of them, best first, strong and clear enough to be the first thing a visitor sees. [] if none is.\n"why" = one sentence.\nJSON shape: {"use": [4, 2, 9], "top": [4], "why": "..."}')
+    if problems: ask += '\nThe last try at this page was turned down. Fix whatever a different choice of photos can fix:\n- ' + '\n- '.join(str(p)[:300] for p in problems[:10])
+    a, info = copy_writer.rolodex.ask_json(ask, [o.getvalue()], valid=ok, timeout=150)
+    good = []
+    for n in a['use'][:keep]: good.append({**imgs[n - 1], 'top': a['top'].index(n) + 1 if n in a['top'] else 0})
+    return good, {'model': info['model'], 'shown': len(imgs), 'used': len(good), 'top': len(a['top']), 'why': str(a.get('why') or '')[:300]}
 
 def gather_logo(F, sid, do_upload):
     lead = F.get('lead') or {}
     cands = []
     alt_of = {i.get('src'): i.get('alt') or '' for i in F.get('images') or []}
-    if F.get('logo') and not SKIP_ALT.search(re.sub(r'(?i)logo', '', alt_of.get(F.get('logo'), ''))): cands.append(F['logo'])
+    own = set(re.findall(r'[a-z]{3,}', str(lead.get('name') or '').lower()))      # "Dance Academy logo" is their own; "Best of State award" is not
+    if F.get('logo') and not any(w.lower() not in own for w in SKIP_ALT.findall(re.sub(r'(?i)logo', '', alt_of.get(F.get('logo'), '')))): cands.append(F['logo'])
     for sd in F.get('structured_data') or []:
         lg = sd.get('logo') if isinstance(sd, dict) else None
         if isinstance(lg, dict): lg = lg.get('url') or lg.get('contentUrl')
@@ -211,9 +214,24 @@ def gather_logo(F, sid, do_upload):
 
 # ---------- page ----------
 def google_listing(F):
-    """Directions link: only the business's own Google listing from the fact sheet, never a made-up search link."""
+    """Directions: the business's own Google listing, from their site or from the lead record when that names the exact place."""
     v = (F.get('social') or {}).get('google listing')
-    return v if isinstance(v, str) and v.startswith('http') else None
+    if isinstance(v, str) and v.startswith('http'): return v
+    m = (F.get('business') or {}).get('maps_url')
+    return m if isinstance(m, str) and 'query_place_id=' in m else None
+
+BUTTON = {'call': 'Call us', 'book': 'Book now', 'order': 'Order online', 'quote': 'Get a quote', 'shop': 'Shop now', 'email': 'Email us', 'visit': 'Get directions'}
+def actions(F, phone_txt, phone_d, email, maps):
+    """The buttons, in the order that matters for this business (its brief decides), each one really doing what it says."""
+    b = F.get('brief') or {}; out = []
+    def add(a):
+        if not a: return
+        do = a['do']; href = {'call': phone_d and f'tel:+1{phone_d}', 'email': email and f'mailto:{email}', 'visit': maps}.get(do, a.get('url'))
+        if href and not any(x['href'] == href for x in out):
+            label = a.get('label') or BUTTON[do]
+            out.append({'do': do, 'href': href, 'short': label if do != 'call' else 'Call us', 'label': 'Call ' + phone_txt if do == 'call' else label})
+    for a in (b.get('action'), b.get('second'), {'do': 'call'}, {'do': 'visit'}, {'do': 'email'}): add(a)
+    return out or [{'do': 'visit', 'href': '#contact', 'short': 'Visit us', 'label': 'Visit us'}]
 
 def fmt_phone(p):
     d = FX.digits(p)
@@ -229,7 +247,7 @@ def hours_rows(F):
     """Hours exactly as the business gave them. If the same days show up with different times the
     fact sheet is unsure, so the hours are left out rather than guessed."""
     rows = []
-    for h in F.get('hours_found') or []:
+    for h in (F['brief']['hours'] if F.get('brief') else F.get('hours_found')) or []:
         h = re.sub(r'(?i)(day)(?=closed|open|\d)', r'\1 ', h)
         m = re.match(rf'\s*((?:{DAY})(?:\s*(?:-|\u2013|to|thru|through|&|,|and)\s*(?:{DAY}))*)\s*[:\-\u2013]?\s*(.+)$', h.strip(), re.I)
         if m: rows.append((m.group(1).strip().rstrip(':'), pretty_time(m.group(2).strip())))
@@ -254,57 +272,69 @@ SWITCH_JS = "document.getElementById('rxTheme').addEventListener('click',functio
 HERO_MIN_W, ABOUT_MIN_W, GAL_MIN_W, HALF_HERO_MIN_W = 1240, 760, 520, 540
 
 def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
+    brief = F.get('brief') or {}; names = brief.get('names') or {'offer': 'Services', 'photos': 'Photos', 'about': 'About'}
     rec, tones = st['rec'], st['tones']
     lead = F.get('lead') or {}
     name = clean_name(lead.get('name') or F.get('site_name') or F.get('title'))
     phone_txt, phone_d = fmt_phone(lead.get('phone') or next(iter(F.get('phones') or []), ''))
     if phone_d and phone_d not in FX.phone_set(F): phone_txt = phone_d = None
-    email = (F.get('emails') or [None])[0]
-    addr = lead.get('address'); city = lead.get('city')
-    if phone_d: cta, cta_label, cta_short = f'tel:+1{phone_d}', 'Call ' + phone_txt, 'Call us'
-    elif email: cta, cta_label, cta_short = f'mailto:{email}', 'Email us', 'Email us'
-    else: cta, cta_label, cta_short = '#contact', 'Visit us', 'Visit us'
-    maps = google_listing(F)
+    email = brief.get('email') if brief else (F.get('emails') or [None])[0]
+    addr = lead.get('address') or (F.get('business') or {}).get('address'); city = lead.get('city')
+    maps = google_listing(F); acts = actions(F, phone_txt, phone_d, email, maps); one = acts[0]; two = acts[1] if len(acts) > 1 else None
+    def btn(a, track, cls='primary'):
+        out = ' target="_blank" rel="noopener"' if a['href'].startswith('http') else ''
+        return f'<a class="rx-btn rx-btn-{cls}" data-track="{track}" href="{e(a["href"])}"{out}>{e(a["label"])}</a>'
     hours = hours_rows(F)
     social = [(SOC_NAMES.get(k, k.title()), k, v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')]
     # sharp enough for where it is shown (checker: 0.9x on PC, 1.4x on phone)
-    hero_img = next((i for i in imgs if i['w'] >= i['h'] and i['w'] >= HERO_MIN_W), None)
-    hero = rec['hero']
-    if not hero_img:   # no photo big enough for this design's own top: a smaller one still works beside the words
-        hero_img = next((i for i in imgs if i.get('kind') == 'img' and i['w'] >= HALF_HERO_MIN_W and i['w'] >= i['h'] * .55), None)
-        if hero_img and hero not in ('split', 'offset'): hero = 'split'
-    rest = [i for i in imgs if i is not hero_img and i.get('kind') == 'img' and i['w'] >= GAL_MIN_W]
+    hero = rec['hero']; big = lambda i: i['w'] >= i['h'] and i['w'] >= HERO_MIN_W; half = lambda i: i['w'] >= HALF_HERO_MIN_W and i['w'] >= i['h'] * .55
+    tops = sorted((i for i in imgs if i.get('top')), key=lambda i: i['top'])      # the ones judged strong enough to come first
+    hero_img = next((i for i in tops if big(i)), None)
+    if not hero_img or (hero in ('split', 'offset') and half(tops[0])):     # the best one can stand beside the words even when it is too small to fill the screen
+        small = next((i for i in tops if half(i)), None)
+        if small and (not hero_img or hero in ('split', 'offset')): hero_img = small
+        if hero_img and not big(hero_img) and hero not in ('split', 'offset'): hero = 'split'
+    rest = [i for i in imgs if i is not hero_img and i['w'] >= GAL_MIN_W]
     about_img = next((i for i in rest if i['w'] >= ABOUT_MIN_W), None)
     gallery = [i for i in rest if i is not about_img]
-    gallery = gallery[:6] if len(gallery) >= 6 else gallery[:3] if len(gallery) >= 3 else []
+    gallery = gallery[:next((n for n in (12, 9, 6, 4, 3, 2) if len(gallery) >= n), 0)]
+    gal_style = rec['gallery'] if len(gallery) in (3, 6, 9, 12) and not (rec['gallery'] == 'wide' and len(gallery) > 6) else 'grid'
     k = 1 if len(c['headline']) <= 20 else .88 if len(c['headline']) <= 32 else .7 if len(c['headline']) <= 50 else .52
     t = lambda b: 't-' + tones[b]
     def img(i, eager=False):
         return f'<img src="{e(i["url"])}" data-orig="{e(i["src"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" {"fetchpriority=high" if eager else "loading=lazy"} decoding="async">'
     nav_l = {}; blocks = {}; top = ''; end = ''
-    eyebrow = ' · '.join(x for x in [(lead.get('niche') or '').title(), city] if x)
+    label = brief.get('label') or (lead.get('niche') or '').title()
+    eyebrow = ' · '.join(x for x in [label, city] if x)
     top = (f'<section class="rx-hero h-{hero} f-{rec["hero_frame"]} p-{rec["hero_text"]} {rec["hero_height"]} {t("hero")}{" rx-has-media" if hero_img else ""}" id="top" data-sec="hero"><div class="rx-wrap rx-hero-in"><div class="rx-hero-text">'
                  + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h1 style="--k:{k}">{e(c["headline"])}</h1>'
                  + (f'<p class="rx-lead">{e(c["subhead"])}</p>' if c['subhead'] else '')
-                 + f'<div class="rx-actions"><a class="rx-btn rx-btn-primary" data-track="cta-hero" href="{e(cta)}">{e(cta_label)}</a>'
-                 + (f'<a class="rx-btn rx-btn-ghost" data-track="directions" href="{e(maps)}" target="_blank" rel="noopener">Get directions</a>' if maps else '')
+                 + '<div class="rx-actions">' + btn(one, 'cta-hero') + (btn(two, 'cta-second', 'ghost') if two else '')
                  + '</div></div>' + (f'<figure class="rx-hero-media">{img(hero_img, True)}</figure>' if hero_img else '') + '</div></section>')
+    def offers(rows, sec, title, eyebrow, look, tone):
+        plain = sum(bool(x.get('desc')) for x in rows) * 2 < len(rows)      # mostly names: small boxes, not big empty ones
+        if len(rows) > 9 and look in ('cards', 'tiles'): look = 'lines'     # a real menu or price list reads as a list
+        price = lambda x: f'<span class="rx-price">{e(x["price"])}</span>' if x.get('price') else ''
+        cards = ''.join(f'<article class="rx-svc"><h3>{e(x["name"])}{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
+        return (f'<section class="rx-services s-{look} t-{tone}" id="{sec}" data-sec="{sec}"><div class="rx-wrap"><div class="rx-head">' + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h2>{e(title)}</h2></div><div class="rx-svc-grid{" b5-plain" if plain else ""}">{cards}</div></div></section>')
     if c['services']:
-        nav_l['services'] = 'Services'
-        plain = sum(bool(x.get('desc')) for x in c['services']) * 2 < len(c['services'])   # mostly names: small boxes, not big empty ones
-        cards = ''.join(f'<article class="rx-svc"><h3>{e(x["name"])}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') and not plain else '') + '</article>' for x in c['services'])
-        blocks['services'] = (f'<section class="rx-services s-{rec["services"]} {t("services")}" id="services" data-sec="services"><div class="rx-wrap"><div class="rx-head"><p class="rx-eyebrow">What we do</p><h2>Services</h2></div><div class="rx-svc-grid{" b5-plain" if plain else ""}">{cards}</div></div></section>')
-    if c['about']:
-        nav_l['about'] = 'About'
-        ticks = ('<ul class="b5-ticks">' + ''.join(f'<li>{e(h)}</li>' for h in c['highlights']) + '</ul>') if c['highlights'] else ''
+        nav_l['services'] = names['offer']
+        blocks['services'] = offers(c['services'], 'services', names['offer'], 'What we do' if names['offer'] == 'Services' else '', rec['services'], tones['services'])
+    ticks = ('<ul class="b5-ticks">' + ''.join(f'<li>{e(h)}</li>' for h in c['highlights']) + '</ul>') if c['highlights'] else ''
+    if c['about'] or ticks:
+        nav_l['about'] = names['about']
         blocks['about'] = (f'<section class="rx-about a-{rec["about"]} {t("about")}{" rx-has-media" if about_img else ""}" id="about" data-sec="about"><div class="rx-wrap rx-about-in"><div class="rx-about-text">'
-                     f'<p class="rx-eyebrow">About</p><h2>About {e(name)}</h2><div class="b5-txt"><p>{e(c["about"])}</p>{ticks}</div></div>'
+                     f'<p class="rx-eyebrow">{e(name)}</p><h2>{e(names["about"] if names["about"] != "About" else "About " + name)}</h2><div class="b5-txt">' + ''.join(f'<p>{e(x)}</p>' for x in c['about']) + f'{ticks}</div></div>'
                      + (f'<figure class="rx-about-media">{img(about_img)}</figure>' if about_img else '') + '</div></section>')
+    if c.get('more'):
+        nav_l['more'] = c['more']['title']
+        blocks['more'] = offers(c['more']['items'], 'more', c['more']['title'], '', 'lines' if rec['services'] != 'lines' else 'columns', 'base')
     if gallery:
-        nav_l['gallery'] = 'Photos'
-        blocks['gallery'] = (f'<section class="rx-gallery g-{rec["gallery"]} {t("gallery")}" id="gallery" data-sec="gallery"><div class="rx-wrap"><div class="rx-head"><p class="rx-eyebrow">Take a look</p><h2>Photos</h2></div>'
+        nav_l['gallery'] = names['photos']
+        blocks['gallery'] = (f'<section class="rx-gallery g-{gal_style} {t("gallery")}" id="gallery" data-sec="gallery"><div class="rx-wrap"><div class="rx-head"><h2>{e(names["photos"])}</h2></div>'
                      f'<div class="b5-gal n{len(gallery)}">' + ''.join(f'<figure>{img(i)}</figure>' for i in gallery) + '</div></div></section>')
-    rating = lead.get('rating'); nrev = lead.get('reviews')
+    biz = F.get('business') or {}; rating = biz.get('rating') or lead.get('rating'); nrev = biz.get('reviews') or lead.get('reviews')
+    if c.get('show_rating') is False: rating = None      # the editor judged the owner would not want it shown
     if c['reviews'] or (rating and nrev):
         rt = ''
         if rating and nrev:
@@ -316,22 +346,23 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         nav_l['contact'] = 'Contact'
         tbl = ''.join(f'<tr><th>{e(d)}</th><td>{e(t)}</td></tr>' for d, t in hours)
         end = (f'<section class="rx-contact {t("contact")}" id="contact" data-sec="contact"><div class="rx-wrap rx-contact-in"><div class="rx-contact-main">'
-                     + '<p class="rx-eyebrow">Visit or call</p><h2>Get in touch</h2>'
+                     + '<h2>Get in touch</h2>'
                      + (f'<a class="rx-phone" data-track="phone" href="tel:+1{phone_d}">{e(phone_txt)}</a>' if phone_d else '')
                      + ((f'<p class="rx-contact-line"><a data-track="address" href="{e(maps)}" target="_blank" rel="noopener">{e(addr)}</a></p>' if maps else f'<p class="rx-contact-line">{e(addr)}</p>') if addr else '')
                      + (f'<p class="rx-contact-line"><a data-track="email" href="mailto:{e(email)}">{e(email)}</a></p>' if email else '')
-                     + f'<div class="rx-actions"><a class="rx-btn rx-btn-primary" data-track="cta-contact" href="{e(cta)}">{e(cta_label)}</a>'
-                     + (f'<a class="rx-btn rx-btn-ghost" data-track="directions-contact" href="{e(maps)}" target="_blank" rel="noopener">Get directions</a>' if maps else '')
+                     + '<div class="rx-actions">' + btn(one, 'cta-contact') + (btn(two, 'cta-contact-second', 'ghost') if two else '')
                      + '</div></div>' + (f'<div class="rx-hours"><h3>Hours</h3><table>{tbl}</table></div>' if tbl else '') + '</div></section>')
     soc = ''.join(f'<a data-track="link-{slug(k)}" href="{e(u)}" target="_blank" rel="noopener">{e(n)}</a>' for n, k, u in social)
-    parts = [top] + [blocks[b] for b in st['order'] if b in blocks] + [end]
-    navhtml = ''.join(f'<a data-track="nav-{n}" href="#{n}">{nav_l[n]}</a>' for n in [*st['order'], 'contact'] if n in nav_l)
+    order = [b for b in st['order'] if b in blocks]
+    if 'more' in blocks and 'more' not in order: order.append('more')
+    parts = [top] + [blocks[b] for b in order] + [end]
+    navhtml = ''.join(f'<a data-track="nav-{n}" href="#{n}">{e(nav_l[n])}</a>' for n in [*order, 'contact'] if n in nav_l)
     logo_html = f'<img class="rx-logo" src="{e(logo)}" data-orig="{e(logo_orig or logo)}" alt="">' if logo else ''
     gcss = st['google']
     tracker = open(os.path.join(ROOT, 'tracker', 'tracker.js')).read().replace('</', '<\\/')
     desc = c['subhead'] or F.get('description') or ''
     og = f'<meta property="og:image" content="{e(hero_img["url"])}">' if hero_img else ''
-    title = name + ((' | ' + (lead.get('niche') or '').title() + ' in ' + city) if city and lead.get('niche') else '')
+    title = name + (f' | {label} in {city}' if city and label else '')
     return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(title)}</title><meta name="description" content="{e(desc)}"><meta name="robots" content="noindex">'
             f'<meta property="og:title" content="{e(name)}">{og}<meta name="rx-style" content="{e(st["id"])}"><meta name="rx-ref" content="{e(st["ref"])}">'
@@ -340,14 +371,13 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
             + f'<style>\n{st["css"]}</style></head><body class="{st["body"]}">'
             f'<header class="rx-header {t("hero")}" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}<span class="b5-name">{e(name)}</span></a>'
             f'<nav class="rx-nav">{navhtml}</nav><button class="rx-theme" id="rxTheme" type="button" data-track="theme-switch" aria-label="Switch light and dark">{THEME_ICON}</button>'
-            f'<a class="rx-btn rx-btn-primary" data-track="cta-top" href="{e(cta)}">{e(cta_short)}</a></div></header><main>'
+            + btn({**one, 'label': one['short']}, 'cta-top') + '</div></header><main>'
             + ''.join(parts) +
             f'</main><footer class="rx-footer {t("footer")}" data-sec="footer"><div class="rx-wrap rx-footer-in"><div class="rx-footer-name">{e(name)}</div>'
             f'<nav class="rx-social">{soc}</nav><p class="rx-credit">Site preview by Williams &amp; Co\u2122</p></div></footer>'
-            f'<a class="b5-callbar" data-track="cta-callbar" href="{e(cta)}">{e(cta_label)}</a>'
+            + btn(one, 'cta-callbar').replace('class="rx-btn rx-btn-primary"', 'class="b5-callbar"') +
             f'<script>{SWITCH_JS}</script><script data-site="{e(sid)}">{tracker}</script></body></html>')
 
-MIN_WORDS_CHARS = 300
 REQUIRED = ['id="rxTheme"', 'data-sec="', 'data-track="']
 NOTICE = re.compile(r'data-rx-notice|this site (uses|records|tracks)|we (track|record|measure)|cookie|consent|being (tracked|recorded|measured)|privacy notice', re.I)
 
@@ -381,29 +411,33 @@ def main():
     try:
         row = FX.load(a.lead, a.fact_file)
         if row.get('status') not in ('ok', 'no_own_site', 'dead', 'blocked'): raise RuntimeError(f"fact sheet status is {row.get('status')}")
-        if row.get('status') != 'ok' and (row.get('facts') or {}).get('builder_ready') is False: raise RuntimeError('fact sheet not builder-ready: ' + str((row.get('facts') or {}).get('not_ready_reason')))
+        if (row.get('facts') or {}).get('builder_ready') is False: raise RuntimeError('fact sheet not builder-ready: ' + str((row.get('facts') or {}).get('not_ready_reason')))
         F = row['facts']; lead = F.get('lead') or {}
         name = clean_name(lead.get('name') or F.get('site_name'))
         if not name: raise RuntimeError('fact sheet has no business name')
         if re.search(r',\s*CA\s+9\d{4}|,\s*California\b', lead.get('address') or ''): raise RuntimeError('California business, skipped')
-        own = sum(len(x) for p in F.get('pages') or [] for x in (p.get('text') or []) + [h.get('t') or '' for h in p.get('headings') or []]) + sum(len(x) for x in F.get('about_text') or [])
-        if own < MIN_WORDS_CHARS: raise RuntimeError(f'fact sheet too thin to build a real page: only {own} characters of the business\'s own words')
+        if not F.get('brief'): raise RuntimeError('this business has not been read with the current reader yet')
         if re.search(r'/404(\.html?)?$|not[-_ ]found', F.get('final_url') or '', re.I): raise RuntimeError('the business site read was a not-found page')
         sid = site_id(lead.get('name') or F.get('site_name'), a.lead, a.version); detail['site_id'] = sid
         _tr = ((F.get('business') or {}).get('type_read') or '').strip()
         if _tr: lead['niche'] = _tr
-        st, ref, why = REFS.choose(F, a.version, bool(os.environ.get('RX_OTHER_STYLE')), json.loads(os.environ.get('RX_PLAN') or 'null'))   # Connor's picks, read live
+        problems = json.loads(os.environ.get('RX_PROBLEMS') or 'null'); state = a.out + '.json'
+        def seen(p):
+            try: return json.load(open(p))
+            except Exception: return None
+        st, ref, why = REFS.choose(F, a.version, bool(os.environ.get('RX_OTHER_STYLE')), json.loads(os.environ.get('RX_PLAN') or 'null'), problems)   # Connor's picks, read live
         detail['style'] = st['id']; detail['reference'] = {'id': ref['id'], 'url': ref['url'], 'found_under': ref['search_label'], 'fit': why['fit'], 'why': why['why'], 'adapt': why['adapt']}
         C = FX.corpus(F)
-        t1 = time.time(); c, info = copy_writer.write(F, a.version, C); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
-        t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); imgs, detail['photo_pick'] = choose_photos(imgs, name, (F.get('business') or {}).get('type_read') or lead.get('niche') or ''); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
+        t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); imgs, detail['photo_pick'] = choose_photos(imgs, name, F['brief'], problems=problems); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
         detail['images'] = len(imgs); detail['logo'] = bool(logo); detail['image_seconds'] = round(time.time() - t1, 1)
+        t1 = time.time(); c, info = copy_writer.write(F, a.version, C, seen(os.environ.get('RX_FIRST') or ''), problems, len(imgs)); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
         page = render_design(F, st, c, imgs, logo, sid, logo_orig)
         probs = final_check(page, F, sid, C)
         if probs: raise RuntimeError('facts check failed: ' + '; '.join(probs[:5]))
         detail['sections'] = re.findall(r'data-sec="([^"]+)"', page)
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         open(a.out, 'w', encoding='utf-8').write(page)
+        json.dump({'headline': c['headline'], 'subhead': c['subhead']}, open(state, 'w'))
         detail['seconds'] = round(time.time() - t0, 1); detail['bytes'] = len(page)
         if not a.no_log: log(a.lead, True, detail)
         print(f"built {sid} -> {a.out} ({len(page)//1024} KB, style {st.get('id')}, {len(imgs)} images, {detail['seconds']}s, copy by {info['model']})")

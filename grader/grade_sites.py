@@ -17,6 +17,7 @@ from playwright.async_api import async_playwright
 from PIL import Image
 from reader.common import api, U, H
 from reader.judge import chain_check
+from reader.understand import independent
 from grader.profiles import P
 import threading
 
@@ -31,13 +32,13 @@ ERRPAGE = r'error 1\d{3}|dns resolution error|page (can ?not|cannot|can.t) be (d
 PROMPT = """You are screening local small-business websites for a web designer who rebuilds outdated sites. Most customers will see these sites on a phone, so judge the MOBILE experience first.
 This is NAME, a BUSINESS. The image is the top two screens of its homepage on an iPhone. Judge it the way an experienced designer would in 2-3 seconds, weighing: overall design and how current it looks; UI (readability, spacing, hierarchy, tap-friendly buttons, a clear mobile menu); features (an obvious way to call, book, order or get a quote near the top); and function (does it fit the phone, or is it a shrunk desktop page, cut off, overlapping or broken).
 Automated hints (can be wrong; trust what you see in the image): MEASURED
-Also judge brand fit: how well the look matches what customers of a BUSINESS expect. Beauty, lash, nail, hair, barber, tattoo, boutique, cafe, bakery and similar image-driven businesses should look beautiful, current and share-worthy, because clients pick them by looks and send the link to friends; trades and professional services should look trustworthy, credible and established.
+Also judge brand fit: think about who this particular business's customers are and what would make them choose it or pass it over, then say how well the site does that job. Go by what you see this business is, not by a rule for its type.
 Reply with JSON only: {"verdict":"redesign"|"maybe"|"skip"|"unseen","dated":1-10,"brand":1-10,"reason":"under 16 words, plain English, specific to what you see on the phone","brandnote":"under 12 words on brand fit for this kind of business","size":"local"|"large"|"unsure","flags":[...]}
 dated: 1 = modern and polished on mobile, 10 = clearly 2000s-2010s era or unusable on a phone.
 verdict, from a typical customer's point of view:
 "redesign" = it looks old, cheap, amateur or broken on a phone: early-2010s styling, a shrunk desktop page, cramped tiny text, clashing colors, clip-art or low-res images, cut-off or overlapping layout, or a disabled, parked or under-construction page.
 "maybe" = it works and isn't embarrassing, but it's plain, generic or noticeably behind its competitors.
-"skip" = a professionally built, current-looking site (most sites built in the last 5 years on modern platforms belong here), even if the call or booking button is further down the page. Chat bubbles, cookie notices, pop-ups and accessibility buttons are normal add-ons: ignore them completely, judge the page behind them, and never give one as the reason. A plain or text-heavy page that still looks current is "maybe", not "redesign".
+"skip" = a professionally built, current-looking site (judge what you see, not which platform it is on), even if the call or booking button is further down the page. Chat bubbles, cookie notices, pop-ups and accessibility buttons are normal add-ons: ignore them completely, judge the page behind them, and never give one as the reason. A plain or text-heavy page that still looks current is "maybe", not "redesign".
 Rate "dated" honestly across the full range: a clean modern site is 1-3, plain but fine is 4-6, clearly old or broken is 7-10.
 Use "unseen" (dated 0) only when you cannot see the business's own site: a blank or single-color screen, a network or proxy error, a bot or security check, or a cookie or popup wall covering nearly everything.
 size: "large" only when the name or page clearly shows a national or regional chain, a franchise, a big company, a government office, a school or a church; "local" for an independent local business; otherwise "unsure".
@@ -273,8 +274,11 @@ async def main(a):
             agree.append((l['vision']['v'], v['verdict'], l['name'], v.get('size'), v.get('dated'), json.dumps(v.get('second')), v.get('reason'), l['id']))
             await run(put_shot, 'gradecheck/' + hashlib.md5(l['id'].encode()).hexdigest()[:12] + '.jpg', jpg); return
         if v['verdict'] == 'unseen': return await unseen('page came up blank or covered')
-        chain = (await run(chain_check, l)).get('is_chain')
-        size = 'large' if chain else v.get('size'); out['size ' + str(size)] += 1
+        hint = (await run(chain_check, l))['reasons']; size = v.get('size')
+        if hint or size == 'large':      # a name or a look is only a clue: weigh everything before hiding a lead
+            alone = await run(independent, l, hint + ([f"the page looked like a bigger organization: {v.get('reason')}"] if size == 'large' else []))
+            size = 'local' if alone else 'large' if alone is False else 'unsure'
+        out['size ' + str(size)] += 1
         path = 'mshots/' + hashlib.md5(l['id'].encode()).hexdigest()[:12] + '.jpg'
         await run(put_shot, path, jpg)
         s = score(l, m, v)

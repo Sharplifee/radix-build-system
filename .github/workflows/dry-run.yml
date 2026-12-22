@@ -1,0 +1,21 @@
+name: Dry run
+# Reads businesses again and shows what would be decided for each. Builds and publishes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      lead_ids: { description: 'Lead ids, separated by spaces', required: true }
+      read: { description: 'Read them again first', type: boolean, default: true }
+      check: { description: 'Inspect their already published pages (saves nothing)', type: boolean, default: false }
+env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEADS: '${{ inputs.lead_ids }}' }
+jobs:
+  dry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q pillow -r builder/requirements.txt playwright && python3 -m playwright install --with-deps chromium >/dev/null && sudo apt-get install -y -qq tesseract-ocr >/dev/null && npm i -g -s @anthropic-ai/claude-code
+      - if: inputs.read
+        run: python3 reader/batch.py --workers 3 --leads $LEADS
+      - run: python3 builder/dryrun.py $LEADS
+      - if: inputs.check
+        run: python3 checker/tests/inspect_live.py $LEADS

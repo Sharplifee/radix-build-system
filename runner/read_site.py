@@ -22,7 +22,7 @@ from reader.judge import chain_check, is_california, thin_check, completeness, b
 from reader.listing import from_record, osm_lookup
 from reader.social import read_social
 from reader.dig import dig
-from reader.ai import ask_json
+from reader.understand import brief as understand, pick_pages
 
 TOOLS = {'square': r'squareup\.com|square\.site|squarecdn', 'vagaro': r'vagaro\.com', 'booksy': r'booksy\.com', 'calendly': r'calendly\.com', 'acuity': r'acuityscheduling\.com|as\.me', 'mindbody': r'mindbodyonline\.com|mindbody\.io', 'schedulicity': r'schedulicity\.com', 'glossgenius': r'glossgenius\.com', 'fresha': r'fresha\.com', 'styleseat': r'styleseat\.com', 'housecall pro': r'housecallpro\.com', 'jobber': r'getjobber\.com|jobber\.com', 'servicetitan': r'servicetitan\.com', 'toast': r'toasttab\.com', 'clover': r'clover\.com', 'doordash': r'doordash\.com', 'grubhub': r'grubhub\.com', 'ubereats': r'ubereats\.com', 'chownow': r'chownow\.com', 'opentable': r'opentable\.com', 'resy': r'resy\.com', 'shopify': r'cdn\.shopify\.com|myshopify\.com', 'woocommerce': r'woocommerce', 'stripe': r'js\.stripe\.com|buy\.stripe\.com', 'paypal': r'paypal\.com|paypalobjects', 'jotform': r'jotform\.com', 'typeform': r'typeform\.com', 'google forms': r'docs\.google\.com/forms', 'wufoo': r'wufoo\.com', 'mailchimp': r'mailchimp\.com|list-manage\.com', 'klaviyo': r'klaviyo\.com', 'constant contact': r'constantcontact\.com', 'google maps': r'google\.com/maps|maps\.googleapis\.com', 'youtube': r'youtube\.com/embed|youtube-nocookie', 'vimeo': r'player\.vimeo\.com', 'google analytics': r'googletagmanager\.com|google-analytics\.com', 'meta pixel': r'connect\.facebook\.net', 'tawk': r'tawk\.to', 'intercom': r'intercom\.io', 'podium': r'podium\.com', 'birdeye': r'birdeye\.com', 'demandforce': r'demandforce\.com', 'weave': r'getweave\.com', 'zocdoc': r'zocdoc\.com', 'nexhealth': r'nexhealth\.com', 'localmed': r'localmed\.com'}
 PLATFORM = {'wix': r'wixstatic\.com|wix\.com', 'squarespace': r'squarespace\.com|sqspcdn|squarespace-cdn', 'wordpress': r'wp-content|wp-includes', 'godaddy': r'godaddy\.com|secureserver\.net|wsimg\.com', 'weebly': r'weebly\.com|editmysite\.com', 'webflow': r'webflow\.(com|io)|website-files\.com', 'duda': r'dudaone|multiscreensite|dudamobile', 'shopify': r'cdn\.shopify\.com', 'google sites': r'sites\.google\.com', 'joomla': r'/media/jui/|joomla', 'drupal': r'drupal'}
@@ -35,7 +35,7 @@ JS_PAGE = r"""() => {
  const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>1&&r.height>1&&s.visibility!=='hidden'&&s.display!=='none'};
  const uniq=a=>[...new Set(a)];
  const heads=[...document.querySelectorAll('h1,h2,h3')].filter(vis).map(e=>({l:e.tagName.toLowerCase(),t:T(e.innerText)})).filter(h=>h.t&&h.t.length<200).slice(0,60);
- const text=uniq([...document.querySelectorAll('p,li,blockquote,td,address,figcaption')].filter(vis).map(e=>T(e.innerText)).filter(t=>t.length>=30&&t.length<1500)).slice(0,120);
+ const text=uniq([...document.querySelectorAll('p,li,blockquote,td,address,figcaption')].filter(vis).map(e=>T(e.innerText)).filter(t=>t.length>=30&&t.length<3000)).slice(0,220);
  const lis=uniq([...document.querySelectorAll('main li, section li, article li, .menu-item, [class*=service] h4, [class*=service] h3')].filter(vis).filter(e=>!e.closest('nav,header,footer')).map(e=>T(e.innerText)).filter(t=>t.length>=3&&t.length<=60)).slice(0,80);
  const priced=uniq([...document.querySelectorAll('li,p,tr,div,span,h3,h4,dt,dd')].filter(e=>e.children.length<=6).map(e=>T(e.innerText)).filter(t=>/\$\s?\d/.test(t)&&t.length<=140)).slice(0,80);
  const imgs=[...document.images].filter(i=>i.currentSrc||i.src).map(i=>({src:i.currentSrc||i.src,alt:T(i.alt),w:i.naturalWidth,h:i.naturalHeight,cls:(i.className||'')+' '+(i.id||''),inHeader:!!i.closest('header,nav,[class*=header],[class*=logo],[id*=logo]')})).filter(i=>!/^data:/.test(i.src)).slice(0,80);
@@ -48,7 +48,7 @@ JS_PAGE = r"""() => {
  const meta=n=>{const e=document.querySelector(`meta[name="${n}"],meta[property="${n}"]`);return e?T(e.content):null};
  const ld=[...document.querySelectorAll('script[type="application/ld+json"]')].map(s=>{try{return JSON.parse(s.textContent)}catch(e){return null}}).filter(Boolean).slice(0,8);
  const icon=(document.querySelector('link[rel~="icon"],link[rel="apple-touch-icon"]')||{}).href||null;
- return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,lis,priced,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body?document.body.innerText:'').slice(0,20000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
+ return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,lis,priced,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body?document.body.innerText:'').slice(0,30000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
 }"""
 DAYS = r'(mon|tue|wed|thu|fri|sat|sun)[a-z]*'
 LEAD_COLS = 'id,name,niche,city,address,phone,website,maps_url,rating,reviews,site_kind,presence,alive,social,profile,screenshot_path,source'
@@ -127,7 +127,8 @@ def read_website(lead_id, site, browser, base):
             score = max([len(WANT) - i for i, w in enumerate(WANT) if w in s] or [0])
             seen.add(u)
             cand.append((score, u))
-        for _, u in sorted(cand, key=lambda x: -x[0])[:7]:
+        cand.sort(key=lambda x: -x[0]); words = {a['href'].split('#')[0].rstrip('/'): a['t'] for a in reversed(home['links'])}
+        for u in pick_pages(base['lead'].get('name'), [(u, words.get(u, '')) for _, u in cand]) or [u for _, u in cand[:7]]:
             try:
                 pages.append(grab(u))
             except Exception as e:
@@ -186,9 +187,9 @@ def read_website(lead_id, site, browser, base):
         for t in pg['text']:
             if len(t) >= 80 and not re.search(r'cookie|privacy|©|copyright|all rights reserved', t, re.I) and t not in about:
                 about.append(t)
-            if len(about) >= 4:
+            if len(about) >= 8:
                 break
-        if len(about) >= 4:
+        if len(about) >= 8:
             break
     ld_addr = None
     for o in ld:
@@ -217,11 +218,13 @@ def read_website(lead_id, site, browser, base):
         'copyright_year': max(years) if years else None, 'logo': logo, 'icon': home['icon'], 'og_image': home['ogImage'], 'brand': home['css'],
         'phones': [p for p, _ in phones.most_common(4)], 'emails': [e for e, _ in emails.most_common(4)],
         'hours_found': hours[:14] or ld_hours(ld), 'structured_data': ld[:4], 'social': social, 'tools': tools,
-        'pages': [{'url': pg['url'], 'title': pg['title'], 'headings': pg['heads'], 'text': pg['text'][:60]} for pg in pages],
+        'pages': [{'url': pg['url'], 'title': pg['title'], 'headings': pg['heads'], 'text': pg['text'], 'short': list(dict.fromkeys(pg['lis'] + pg['priced']))[:120]} for pg in pages],
+        'links': [{'href': u, 't': t} for u, t in {a['href']: a['t'] for pg in reversed(pages) for a in reversed(pg['links']) if a['href'].startswith('http') and host(a['href']) != h0}.items()][:80],
         'images': sorted_imgs, 'best_image': best, 'image_counts': counts, 'images_dropped': dropped,
         'background_images': sorted({b for pg in pages for b in pg['bgs']})[:12],
-        'about_text': about[:4], 'services': extract_services(pages, ld), 'thin': thin_check(pages), 'ld_address': ld_addr,
+        'about_text': about[:8], 'services': extract_services(pages, ld), 'thin': thin_check(pages), 'ld_address': ld_addr,
     }
+    base['_bodies'] = {pg['url']: pg['bodyText'] for pg in pages}
     return f, shots, len(pages)
 
 
@@ -244,7 +247,7 @@ def read(lead_id, browser):
     # Skip checks first: chains and California never get a build.
     chain = chain_check(L)
     ca = is_california(L)
-    skip = {'skip': chain['is_chain'] or ca, 'reason': 'california' if ca else ('chain or franchise' if chain['is_chain'] else None)}
+    skip = {'skip': ca, 'reason': 'california' if ca else None}      # chains are judged in the brief, once everything is read
 
     f = {**base, **{k: None for k in ('final_url', 'title', 'description', 'site_name', 'generator', 'has_phone_layout_tag', 'copyright_year', 'logo', 'icon', 'og_image')},
          'nav': [], 'platform': [], 'brand': {}, 'phones': [], 'emails': [], 'hours_found': [], 'structured_data': [], 'social': {}, 'tools': {},
@@ -266,12 +269,6 @@ def read(lead_id, browser):
             status, site_note = 'dead', str(e)[:200]
             log(lead_id, 'site_failed', False, {'url': site, 'error': str(e)[:200]})
 
-    cs = f.get('chain_signals') or {}
-    if not skip['skip'] and (cs.get('franchise_link') or cs.get('location_pages', 0) >= 5 or (cs.get('location_finder') and cs.get('location_pages', 0) >= 2)):
-        chain['is_chain'] = True
-        chain['reasons'].append(f"its own site shows a chain: franchise link {cs.get('franchise_link')}, location finder {cs.get('location_finder')}, {cs.get('location_pages')} location pages")
-        skip = {'skip': True, 'reason': 'chain or franchise'}
-
     # Social page: when the business has no usable website of its own.
     social_page = None
     if status not in ('ok', 'skipped'):
@@ -292,14 +289,17 @@ def read(lead_id, browser):
 
     # Deep dig (Connor, Dec 20 2026): no usable website means going through everything they posted.
     dug = None
-    if status not in ('ok', 'skipped') and not skip['skip']:
+    # A working website can still leave out most of what they are: few photos or few words means their posts are read too (Dec 22 2026).
+    own_photos = sum((i.get('w') or 0) >= 700 and i.get('kind') != 'logo' and not i.get('stock') for i in f.get('images') or [])
+    lacking = status == 'ok' and (own_photos < 6 or (f.get('thin') or {}).get('text_chars', 0) < 2500)
+    if (status not in ('ok', 'skipped') or lacking) and not skip['skip']:
         try:
-            dug = dig(lead_id, L.get('name'), L.get('city'), {**(rec.get('social') or {}), **({'facebook': site} if 'facebook' in site else {}), **({'instagram': site} if 'instagram' in site else {})}, phone=L.get('phone'))
+            dug = dig(lead_id, L.get('name'), L.get('city'), {**(rec.get('social') or {}), **({'facebook': site} if 'facebook' in site else {}), **({'instagram': site} if 'instagram' in site else {}), **{k: v for k, v in (f.get('social') or {}).items() if k in ('facebook', 'instagram')}}, phone=L.get('phone'), kind=L.get('niche'))
         except Exception as e:
             log(lead_id, 'social_dig', False, {'error': str(e)[:200]})
         # their profile often names their real website: read it like any other site
         for w in (dug or {}).get('websites') or []:
-            if browser is None: break
+            if browser is None or status == 'ok': break
             try:
                 sf, shots, pages_n = read_website(lead_id, w, browser, base)
                 f.update(sf); status, source = 'ok', 'website'; used = ['website (found on their social page)', 'lead record']
@@ -348,6 +348,7 @@ def read(lead_id, browser):
         if not f['title']:
             f['title'] = social_page.get('name')
     if dug and dug.get('wrong_facebook'): f['social'].pop('facebook', None)
+    if dug and dug.get('wrong_instagram'): f['social'].pop('instagram', None)
     if dug and (dug['posts'] or dug['images'] or dug['about']):
         used.append('social dig')
         if source == 'lead record': source = 'social dig'
@@ -375,25 +376,13 @@ def read(lead_id, browser):
     f['skip'] = skip
     f['source'] = source
     f['sources_used'] = list(dict.fromkeys(used))
-    # What the business actually is, read from its own words (Connor, Dec 20 2026), not the map listing's label.
-    try:
-        own = ' '.join([f.get('description') or '', ' '.join(f.get('about_text') or [])] +
-                       [' '.join((p.get('headings') and [h.get('t', '') for h in p['headings']]) or []) + ' ' + ' '.join(p.get('text') or [])
-                        for p in (f.get('pages') or [])[:4]])[:6000]
-        if len(own) > 120:
-            j, model = ask_json(
-                "Here is everything a small local business published about itself. Say what kind of business it is, "
-                "in 1 to 3 plain lowercase words a customer would use (for example 'quilt shop', 'dentist', 'tattoo studio'). "
-                f"The map listing calls it '{L.get('niche') or ''}'; ignore that label if their own words say otherwise.\n\n"
-                f"Business name: {L.get('name')}\n\nTheir own words:\n{own}\n\n"
-                'JSON shape: {"type": "...", "listing_label_wrong": true|false}')
-            t = str(j.get('type') or '').strip().lower()[:40]
-            if t:
-                f['business']['type_read'] = t
-                f['business']['type_read_by'] = model
-                log(lead_id, 'business_type', True, {'type': t, 'listing': L.get('niche'), 'listing_wrong': j.get('listing_label_wrong'), 'model': model})
-    except Exception as e:
-        log(lead_id, 'business_type', False, {'error': str(e)[:200]})
+    # Everything found is now read once by someone who can weigh it. Nobody free to answer means the read is tried again, never guessed.
+    f['brief'] = None; bodies = f.pop('_bodies', None) or base.pop('_bodies', None)
+    if not skip['skip']:
+        br = understand(f, chain, bodies, shots.get('desktop')); f['brief'] = br
+        biz['type_read'], biz['type_read_by'] = br['type'], br['by']; chain['is_chain'] = br['kind'] in ('chain', 'large'); chain['why'] = br.get('kind_why')
+        if chain['is_chain']: skip = f['skip'] = {'skip': True, 'reason': 'chain or franchise' if br['kind'] == 'chain' else 'big company'}
+        log(lead_id, 'brief', True, {k: br.get(k) for k in ('type', 'kind', 'kind_why', 'open', 'buildable', 'why_not', 'action', 'must_show', 'careful', 'by')})
     score, gaps, have = completeness(f)
     ready, why_not = builder_ready(f, score)
     f['completeness'] = {'score': score, 'gaps': gaps, 'have': have}

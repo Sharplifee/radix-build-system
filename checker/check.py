@@ -585,21 +585,11 @@ def chk_required(B, html, site_id):
 
 
 def chk_not_chain(FX):
-    probs = []; notes = []
-    name = norm(FX.L.get('name')); niche = norm(FX.L.get('niche'))
-    for ch in R.CHAINS:
-        n = norm(ch)
-        if name == n or name.startswith(n + ' ') or (' ' in n and (' ' + n + ' ') in (' ' + name + ' ')):
-            probs.append(f'"{FX.L.get("name")}" is a chain or franchise ({ch})'); break
-    pages_text = ' '.join(' '.join(p.get('text') or []) for p in (FX.F.get('pages') or []) if isinstance(p, dict))
-    sig = {m.group(0).lower() for m in R.CHAIN_SIGNALS.finditer(pages_text + ' ' + (FX.F.get('description') or ''))}
-    if any('independently owned' in s for s in sig) or len(sig) >= 2: probs.append(f'fact sheet reads like a franchise: {", ".join(sorted(sig))[:120]}')
-    elif sig: notes.append(f'one chain signal in the fact sheet: {next(iter(sig))}')
-    ch = FX.F.get('chain') if isinstance(FX.F.get('chain'), dict) else {}
-    sk = FX.F.get('skip') if isinstance(FX.F.get('skip'), dict) else {}
-    if ch.get('is_chain') and not probs: probs.append(f'the reader marked this business a chain or franchise: {"; ".join(ch.get("reasons") or [])[:120]}')
-    elif ch.get('maybe'): notes.append(f'the reader thinks this may be a chain: {"; ".join(ch.get("reasons") or [])[:120]}')
-    if sk.get('skip') and re.search(r'chain|franchise|california', str(sk.get('reason')), re.I) and not probs: probs.append(f'the reader marked this lead to skip: {sk.get("reason")}')
+    """Chain or not is judged once, in the brief, from everything known. Here only that answer and the California rule are applied."""
+    probs = []; notes = []; b = FX.F.get('brief') or {}; sk = FX.F.get('skip') if isinstance(FX.F.get('skip'), dict) else {}
+    if b.get('kind') in ('chain', 'large'): probs.append(f'not an independent local business: {b.get("kind_why")}')
+    elif sk.get('skip'): probs.append(f'the reader marked this lead to skip: {sk.get("reason")}')
+    elif b.get('kind') == 'unsure': notes.append(f'not certain it is independent: {b.get("kind_why")}')
     addr = ' '.join(str(x) for x in (FX.L.get('address'), (FX.F.get('business') or {}).get('address') if isinstance(FX.F.get('business'), dict) else None) if x)
     if R.CALIFORNIA_RX.search(addr): probs.append(f'California business ({addr}): California leads are skipped')
     return result(not probs, problems=probs, notes=notes)
@@ -618,7 +608,7 @@ def chk_look(B, S, enabled):
     try:
         ans, info = rolodex.ask_json(prompt, [pc, ph], valid=lambda d: all(isinstance(d.get(k), bool) for k, _, _ in qs))
     except Exception as e:
-        return result(None, 0, [f'look check could not run: {str(e)[:200]}'], skipped=True)
+        return result(False, 0, [f'nobody could look at the page just now: {str(e)[:200]}'], severe=True)      # never passed unseen
     good = [k for k, _, want in qs if ans.get(k) is want]
     probs = [f'{t.split("?")[0]}? answered {"yes" if ans.get(k) else "no"}' for k, t, want in qs if ans.get(k) is not want]
     if probs and ans.get('worst'): probs.append(f'worst thing seen: {str(ans["worst"])[:120]}')
@@ -627,6 +617,29 @@ def chk_look(B, S, enabled):
     severe = ans.get('visibly_broken') is True or ans.get('finished_professional') is False
     if severe: frac = min(frac, 0.4)
     return result(len(good) == len(qs), frac, probs, model=info['model'], key_id=info['account'], tried=info['tried'], answers=ans, severe=severe)
+
+
+def chk_purpose(B, S, FX, enabled):
+    """Is it the right page for this business? Asked with the brief, their own material and their current site in view."""
+    pc, ph = B['pc'].get('shot'), B['phone'].get('shot')
+    if not enabled or not pc or not ph: return result(None, 0, ['purpose check skipped'], skipped=True)
+    from reader.understand import for_prompt, material
+    pics = [pc, ph]; old = ''
+    p = (FX.F.get('shots') or {}).get('desktop')
+    if S and p:
+        try: pics.append(S.req('/storage/v1/object/radix-reads/' + urllib.parse.quote(p.replace('radix-reads/', '', 1)))); old = ', picture 3 the website it has now'
+        except Exception: pass
+    if not old: old = '. ' + ('It has no website of its own now' if (FX.sheet or {}).get('status') != 'ok' else 'Its current website could not be shown')
+    ask = R.PURPOSE.format(old=old, biz=f"{FX.L.get('name')}, {FX.L.get('city') or ''}\n{for_prompt(FX.F.get('brief'))}", own=material(FX.F, None, limit=16000), page=B['pc']['content']['text'][:9000])
+    try: a, info = rolodex.ask_json(ask, pics, valid=lambda d: isinstance(d.get('right_business'), bool) and isinstance(d.get('proud'), bool) and isinstance(d.get('wrong'), list) and isinstance(d.get('missing'), list), timeout=150)
+    except Exception as e: return result(False, 0, [f'nobody could judge the page just now: {str(e)[:200]}'], severe=True)
+    probs = ([] if a['right_business'] else ['it is not plain what this business is or does']) + ['wrong on the page: ' + str(x)[:200] for x in a['wrong'][:5]]
+    if a.get('better') is False: probs.append('not clearly better than what the business has now')
+    if not a['proud']: probs.append('the owner would not be proud of it')
+    severe = bool(probs)
+    if severe and a.get('worst'): probs.append('fix first: ' + str(a['worst'])[:200])
+    missing = [str(x)[:200] for x in a['missing'][:5]]
+    return result(not severe, 0 if severe else 1 - .15 * len(missing), probs, severe=severe, missing=missing, answers=a, model=info['model'], notes=['missing: ' + x for x in missing])
 
 
 def chk_reference(html):
@@ -689,6 +702,7 @@ def main():
     C['not_chain'] = chk_not_chain(FX)
     C['reference'] = chk_reference(html)
     t = time.time(); C['look'] = chk_look(B, S, not A.no_vision); T['look'] = round(time.time() - t, 1)
+    t = time.time(); C['purpose'] = chk_purpose(B, S, FX, not A.no_vision); T['purpose'] = round(time.time() - t, 1)
     C['a_b_differ'] = chk_ab(B, other_row, other_shot, A.version)
 
     ran = {k: v for k, v in C.items() if not v.get('skipped')}
@@ -715,7 +729,7 @@ def main():
             except Exception as e:
                 problems.append(f'note: screenshot upload failed: {str(e)[:80]}')
     checks_out = {k: {'ok': v['ok'], 'score': round(v['frac'] * R.WEIGHTS[k], 1), 'weight': R.WEIGHTS[k], 'hard': k in R.HARD, 'problems': v['problems'],
-                      **{x: v[x] for x in ('model', 'answers', 'diff', 'same', 'notes', 'note', 'skipped', 'severe', 'hours_lines') if x in v}} for k, v in C.items()}
+                      **{x: v[x] for x in ('model', 'missing', 'answers', 'diff', 'same', 'notes', 'note', 'skipped', 'severe', 'hours_lines') if x in v}} for k, v in C.items()}
     if not A.no_save:
         row = {'lead_id': A.lead, 'version': A.version, 'site_id': site_id, 'pass': ok, 'score': score, 'problems': problems, 'checks': checks_out,
                'timings': T, 'signature': B['pc']['sig'], 'shots': shots, 'file_sha256': sha, 'checker_version': R.CHECKER_VERSION}
@@ -732,7 +746,7 @@ def main():
             if B[kind].get('shot'): open(os.path.join(A.keep, f'{site_id}-{kind}.jpg'), 'wb').write(B[kind]['shot'])
         json.dump({'site_id': site_id, 'pass': ok, 'score': score, 'checks': checks_out, 'timings': T, 'signature': B['pc']['sig']},
                   open(os.path.join(A.keep, f'{site_id}-report.json'), 'w'), indent=1)
-    print(json.dumps({'pass': ok, 'score': score, 'problems': problems, 'site_id': site_id, 'seconds': T['total']}))
+    print(json.dumps({'pass': ok, 'score': score, 'problems': problems, 'missing': C['purpose'].get('missing') or [], 'site_id': site_id, 'seconds': T['total']}))
     return 0 if ok else 1
 
 

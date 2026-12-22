@@ -1,5 +1,5 @@
 """Picture sorting: size, what it probably is, drop icons and trackers, flag the best one for the top of the page.
-Rules only, no model calls (free, fast, repeatable)."""
+A first sort only: names and sizes are clues. The builder's photo step looks at the pictures themselves and decides."""
 import re
 
 STOCK = r'istockphoto|shutterstock|gettyimages|adobestock|stock\.adobe|dreamstime|depositphotos|123rf|alamy|unsplash|pexels|pixabay|bigstock'
@@ -23,7 +23,7 @@ def classify(img, home_url=''):
         return 'tracker'
     if (w and w < 120) or (h and h < 60):
         return 'icon'
-    if re.search(ICON, text) and not re.search(r'logo', text) and (w < 400 or h < 300):
+    if re.search(ICON, text) and not re.search(r'logo', text) and ((w and w < 300) or (h and h < 200)):
         return 'icon'
     if re.search(r'\.svg(\?|$)', src, re.I) and not re.search('logo', text):
         return 'icon'
@@ -94,4 +94,4 @@ def sort_images(imgs, og_image=None, bg_images=None, logo=None):
     counts = {}
     for x in kept:
         counts[x['kind']] = counts.get(x['kind'], 0) + 1
-    return kept[:40], best, dropped, counts
+    return kept[:80], best, dropped, counts
