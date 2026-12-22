@@ -8,6 +8,7 @@ shared lead table directly and runs on GitHub, so nothing depends on one compute
 
 Never works around a site that blocks automated visitors: it is recorded as "unseen" and stays out of the app list.
 Never OpenAI, never Gemini key 445. Key 478 is left for the build checker."""
+import shutil, subprocess
 import argparse, asyncio, base64, collections, hashlib, io, json, os, re, sys, time, urllib.error, urllib.request, socket
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
@@ -60,11 +61,28 @@ PROBE = '''()=>{const vw=innerWidth,de=document.documentElement;
   title:document.title.slice(0,120),text:(document.body?document.body.innerText:'').slice(0,60000),html:document.documentElement.outerHTML.slice(0,400000)}}'''
 
 
+def claude_look(prompt, jpg, tokens, model='claude-sonnet-5-5'):
+    """Second judge: Claude on Connor's own plan (tokens labeled 'Radix Designs – Claude plan token 1/2')."""
+    msg = {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': base64.b64encode(jpg).decode()}}, {'type': 'text', 'text': prompt}]}}
+    err = 'no token'
+    for tok in tokens:
+        try:
+            r = subprocess.run(['claude', '-p', '--model', model, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'],
+                               input=json.dumps(msg) + '\n', capture_output=True, text=True, timeout=150, env={**os.environ, 'CLAUDE_CODE_OAUTH_TOKEN': tok, 'ANTHROPIC_API_KEY': ''})
+            res = next((json.loads(x) for x in reversed(r.stdout.splitlines()) if '"type":"result"' in x), None)
+            if not res or res.get('is_error') or not res.get('result'): raise RuntimeError(str((res or {}).get('result') or r.stderr or r.stdout)[:120])
+            t = res['result']; v = json.loads(t[t.index('{'):t.rindex('}') + 1])
+            if not isinstance(v.get('outdated'), bool): raise ValueError('odd answer')
+            v['by'] = model; return v
+        except Exception as e: err = str(e)[:120]
+    raise RuntimeError(err)
+
+
 class Judge:
     def __init__(self, keys):
         self.lanes = [{'m': m, 'k': k, 'id': i, 'next': 0.0} for m in MODELS for i, k in keys]
         self.strong = [{'m': m, 'k': k, 'id': i, 'next': 0.0} for m in STRONG for i, k in keys]
-        self.lock = threading.Lock(); self.used = collections.Counter(); self.errs = collections.Counter()
+        self.lock = threading.Lock(); self.used = collections.Counter(); self.errs = collections.Counter(); self.tokens = []; self.claude_fails = 0
 
     def lane(self, strong=False):
         while True:
@@ -84,7 +102,11 @@ class Judge:
         fill = lambda t: t.replace('MEASURED', meas).replace('BUSINESS', lead.get('niche') or 'local business').replace('NAME', lead['name'])
         v = self.once(fill(PROMPT), jpg)
         if not v or not v.get('by') or v.get('verdict') != 'redesign': return v
-        w = self.once(fill(CONFIRM), jpg, True)
+        w = None
+        if self.tokens and shutil.which('claude') and self.claude_fails < 4:
+            try: w = claude_look(fill(CONFIRM), jpg, self.tokens); self.claude_fails = 0; self.used['claude'] += 1
+            except Exception as e: self.claude_fails += 1; self.errs['claude: ' + str(e)[:80]] += 1
+        w = w or self.once(fill(CONFIRM), jpg, True)
         if w is None or not w.get('by'): return w
         v['second'] = {'outdated': w.get('outdated'), 'd': w.get('score'), 'defects': (w.get('defects') or [])[:5], 'by': w['by']}
         if w.get('outdated') is True and (w.get('score') or 0) >= 7 and w.get('defects'):
@@ -203,7 +225,10 @@ async def main(a):
         rows = [r for r in rows if int(hashlib.md5(r['id'].encode()).hexdigest(), 16) % a.of == a.shard and (r.get('vision') or {}).get('tries', 0) < 3][:a.max]
     ids = KEY_IDS if a.check or a.of == 1 else KEY_IDS[a.shard::a.of]
     kv = {r['id']: r['value'] for r in api(f"/rest/v1/credentials_registry?select=id,value&is_active=eq.true&id=in.({','.join(map(str, ids))})")}
-    J = Judge([(i, kv[i].strip()) for i in ids if i in kv]); pool = ThreadPoolExecutor(8); loop = asyncio.get_running_loop()
+    J = Judge([(i, kv[i].strip()) for i in ids if i in kv]); pool = ThreadPoolExecutor(8)
+    toks = api('/rest/v1/credentials_registry?select=label,value&is_active=eq.true&label=in.(' + urllib.request.quote('"Radix Designs – Claude plan token 1","Radix Designs – Claude plan token 2"') + ')') or []
+    J.tokens = [t['value'].strip() for t in sorted(toks, key=lambda t: t['label'], reverse=bool(a.shard % 2))]
+    loop = asyncio.get_running_loop()
     run = lambda f, *x: loop.run_in_executor(pool, f, *x)
     print('to grade', len(rows), 'keys', sorted(kv), flush=True)
     q = asyncio.Queue(); [q.put_nowait(r) for r in rows]
