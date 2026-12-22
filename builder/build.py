@@ -127,7 +127,8 @@ STOCK = re.compile(r'adobestock|shutterstock|istock|gettyimages|depositphotos|dr
 SKIP = re.compile(r'logo|icon|favicon|badge|award|flag|sprite|placeholder|spinner|loader|footer|made-with|pixel|blank|avatar|emoji|/svg/|\.svg(\?|$)|\.gif(\?|$)|cropped-.*-(32|180|192|270)x', re.I)
 SKIP_ALT = re.compile(r'logo|award|magazine|association|academy|certif|member|badge|made with|best of', re.I)
 
-def fetch(url, limit=12_000_000, timeout=20):
+_slow = {}   # a site that stops answering is not asked for every picture in turn
+def fetch(url, limit=12_000_000, timeout=12):
     if url.startswith('stored:'):  # our own saved copy (social pictures expire at the source)
         K = os.environ['SUPABASE_SERVICE_KEY']
         url = os.environ['SUPABASE_URL'].rstrip('/') + '/storage/v1/object/radix-reads/' + urllib.parse.quote(url[7:])
@@ -135,10 +136,16 @@ def fetch(url, limit=12_000_000, timeout=20):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read(limit), r.headers.get('content-type', '')
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (RadixBuilder; +https://radix-sites.vercel.app)'})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        b = r.read(limit + 1)
-        if len(b) > limit: raise ValueError('too big')
-        return b, r.headers.get('content-type', '')
+    host = urllib.parse.urlparse(url).netloc
+    if _slow.get(host, 0) >= 2: raise TimeoutError('their site stopped answering')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            b = r.read(limit + 1)
+    except (TimeoutError, urllib.error.URLError) as ex:
+        if not isinstance(ex, urllib.error.HTTPError): _slow[host] = _slow.get(host, 0) + 1
+        raise
+    if len(b) > limit: raise ValueError('too big')
+    return b, r.headers.get('content-type', '')
 
 def base_key(u):
     p = urllib.parse.urlparse(u).path.lower()
@@ -288,6 +295,12 @@ def gather_logo(F, sid, do_upload):
             return (upload(f'{sid}/logo.png', o.getvalue(), 'image/png') if do_upload else u), u
         except Exception:
             continue
+    if cands and do_upload:   # their site is not answering now: use the logo saved on an earlier build
+        for ext in ('png', 'svg'):
+            u = os.environ['SUPABASE_URL'].rstrip('/') + f'/storage/v1/object/public/radix-sites/{sid}/logo.{ext}'
+            try:
+                if urllib.request.urlopen(urllib.request.Request(u, method='HEAD'), timeout=10).status == 200: return u, cands[0]
+            except Exception: pass
     return None, None
 
 # ---------- page ----------

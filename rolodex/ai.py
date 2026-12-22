@@ -65,7 +65,7 @@ def _call(kind, key, model, prompt, pics, timeout):
 
 def parse(text):
     t = re.sub(r'(?s)<think>.*?</think>', '', text or '')
-    return json.loads(t[t.index('{'):t.rindex('}') + 1])
+    return json.JSONDecoder().raw_decode(t[t.index('{'):])[0]     # the first complete answer, whatever is written after it
 
 def ask_json(prompt, pics=(), valid=None, skip=(), timeout=90):
     """Returns (answer, info). valid(answer) must be true, otherwise the next one is asked. skip: kinds to leave out."""

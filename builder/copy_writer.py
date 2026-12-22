@@ -168,10 +168,8 @@ def who_said(q, who, L):
     try: q = int(q)
     except Exception: return ''
     if any(_WRITES.match(t) for t in L):          # "Letitia writes:" sits right above each review
-        for i in range(q - 1, max(-1, q - 14), -1):
-            m = _WRITES.match(L[i])
-            if m: return m.group(1)
-        return ''
+        m = _WRITES.match(L[q - 1]) if q >= 1 else None
+        return m.group(1) if m and not (q >= 2 and _WRITES.match(L[q - 2])) else ''   # names listed in a row belong to nobody in particular
     try: w = int(who)
     except Exception: return ''
     return L[w].strip(' -\u2013\u2014') if 0 <= w < len(L) and abs(w - q) <= 2 and len(L[w]) <= 40 else ''
