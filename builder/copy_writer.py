@@ -134,6 +134,7 @@ def lines(F):
         if _FB.search(t):
             t = _FB.sub('', t).strip(' .\u00b7')
             if t.endswith('\u2026') or t.endswith('...') or len(t) < 25: return
+        if re.match(r'#\w', t) or len(re.findall(r'#\w+', t)) > 2: return     # hashtag strings are not sentences
         k = norm(t)
         if len(t) < 3 or k in seen or _JUNK.match(t) or len(t) > 700: return
         seen.add(k); out.append(t)
