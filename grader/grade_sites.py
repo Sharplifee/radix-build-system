@@ -21,7 +21,7 @@ from grader.profiles import P
 import threading
 
 KEY_IDS = [479, 482, 483, 484, 485]
-MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']
+MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite']
 OLDB = {'GoDaddy builder': r'img1\.wsimg\.com|godaddy\.com/websites|Starfield Technologies', 'Weebly': r'weebly\.com|editmysite', 'Homestead': r'homestead\.com', 'Webs.com': r'webs\.com|freewebs', 'Jimdo': r'jimdo', 'Google Sites': r'sites\.google\.com', 'Yola': r'yola'}
 BLOCK = r'just a moment|attention required|access denied|are you a robot|verify you are human|you have been blocked|cf-browser-verification|pardon our interruption|request blocked'
 PARK = r'domain (is )?for sale|buy this domain|this domain (may be|is) for sale|parked free|account suspended|hugedomains|website expired'
@@ -223,7 +223,7 @@ async def main(a):
         listed = lambda r: bool(r.get('signals'))   # an ungraded site with findings on it was already in the app before grading
         rows = [r for r in rows if a.scope == 'all' or listed(r) == (a.scope == 'app')]
         rows = [r for r in rows if int(hashlib.md5(r['id'].encode()).hexdigest(), 16) % a.of == a.shard and (r.get('vision') or {}).get('tries', 0) < 3][:a.max]
-    ids = KEY_IDS if a.check or a.of == 1 else KEY_IDS[a.shard::a.of]
+    ids = KEY_IDS[a.shard % len(KEY_IDS):] + KEY_IDS[:a.shard % len(KEY_IDS)]   # own key first, the others when it is busy or used up
     kv = {r['id']: r['value'] for r in api(f"/rest/v1/credentials_registry?select=id,value&is_active=eq.true&id=in.({','.join(map(str, ids))})")}
     J = Judge([(i, kv[i].strip()) for i in ids if i in kv]); pool = ThreadPoolExecutor(8)
     toks = api('/rest/v1/credentials_registry?select=label,value&is_active=eq.true&label=in.(' + urllib.request.quote('"Radix Designs – Claude plan token 1","Radix Designs – Claude plan token 2"') + ')') or []
