@@ -75,7 +75,7 @@ def ink(bg): return max(('#0b0b0b', '#ffffff'), key=lambda x: contrast(x, bg))
 def tone(bg, text, accent, fill):
     text = fit(text, bg, 9) if contrast(text, bg) >= 3 else ink(bg)
     btn = text if fill in ('ink', 'outline') or contrast(accent, bg) < 1.6 else accent
-    on = ink(btn)
+    on = '#ffffff' if contrast('#ffffff', btn) >= 3.4 else ink(btn)      # white on a mid color, as real sites do; the color is deepened a touch to stay readable
     if contrast(on, btn) < 4.5: btn = fit(btn, on, 4.5)
     return {'bg': bg, 'surface': mix(bg, text, .055), 'surface2': mix(bg, text, .1), 'text': text, 'muted': fit(mix(text, bg, .34), bg, 5), 'line': mix(bg, text, .17),
             'accent': btn, 'on-accent': on, 'accent-ink': fit(accent, bg, 4.6)}
@@ -127,6 +127,8 @@ def make(ref, rec, flip=False):
             sel = f':root[data-theme={mode}]' + ('' if name == 'base' else f' .t-{name}'); css.append(f'{sel}{{{vs(t[name])}' + (f';color-scheme:{mode}' if name == 'base' else '') + '}')
     css.append(':root:not([data-theme]){' + vs(m[native]['base']) + '}')
     css.append(open(os.path.join(HERE, 'core.css')).read())
+    cv = tone('#101010', '#ffffff', rec['colors']['accent'], rec['button_fill'])     # on a dark photo the button has to stand out
+    css.append(f".rx main>.h-cover.rx-has-media{{--rx-accent:{cv['accent']};--rx-on-accent:{cv['on-accent']}}}")
     for mode, t in m.items():
         if dark(t[rec['tones']['hero']]['bg']): css.append(f':root[data-theme={mode}] .rx-header .rx-logo{{background:#fff;padding:4px 8px;border-radius:var(--rx-r-sm)}}')
     fams = list(dict.fromkeys([hf[1], bf[1]] + ([FONTS['JetBrains Mono'][1]] if rec['labels'] == 'mono' else [])))
