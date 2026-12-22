@@ -16,7 +16,7 @@ Answer with JSON only, exactly this shape (numbers are line numbers from SOURCE 
 Never pick navigation, prices-in-a-shop-grid, cookie text, legal text, addresses, phone numbers, emails or opening hours.
 The headline must be short: 12 words or fewer whenever any fitting line is that short. Never use a long paragraph as the headline.
 Start "about" with a line that makes sense on its own, never one that points back to something else ("While there, he...", "This also...").
-Prefer reviews of one to three sentences.
+Prefer reviews of one to three sentences. Never use a customer's words as a highlight, headline or about line.
 Use null or [] when nothing fits. A line may be used only once."""
 
 VOICE = {'a': 'Pick the most direct headline.', 'b': 'If they have a second good headline or tagline, pick that one instead.'}
@@ -162,6 +162,25 @@ def _review_split(t):
     m = re.match(r'^\s*["\u201c](.+)["\u201d]\s*$', t, re.S)
     return (m.group(1).strip(), '') if m else (t, '')
 
+_WRITES = re.compile(r"^([A-Z][\w.' &-]{1,40}?)\s+(?:writes|says|said|wrote)\s*:?$")
+def who_said(q, who, L):
+    """The name for a review, only when the page itself ties that name to it; otherwise no name at all."""
+    try: q = int(q)
+    except Exception: return ''
+    if any(_WRITES.match(t) for t in L):          # "Letitia writes:" sits right above each review
+        for i in range(q - 1, max(-1, q - 14), -1):
+            m = _WRITES.match(L[i])
+            if m: return m.group(1)
+        return ''
+    try: w = int(who)
+    except Exception: return ''
+    return L[w].strip(' -\u2013\u2014') if 0 <= w < len(L) and abs(w - q) <= 2 and len(L[w]) <= 40 else ''
+
+def customer_words(t, L):
+    """True when a line is a customer talking (or a piece of a longer customer review), so it can't be used as the business's own claim."""
+    me = re.compile(r"\b(?:I|I've|I\u2019ve|I'm|I\u2019m|my|me)\b")
+    return bool(me.search(t)) or any(len(x) > len(t) + 40 and t in x and me.search(x) for x in L)
+
 def assemble(pick, L):
     used = set()
     def get(n):
@@ -180,12 +199,12 @@ def assemble(pick, L):
             if nm and len(nm) <= 80 and not nm.rstrip().endswith('?'): c['services'].append({'name': nm, 'desc': get(x.get('desc'))})
     if len(c['services']) < 2: c['services'] = []
     for k in ('headline', 'subhead', 'about'): c[k] = no_emoji(c[k])
-    c['highlights'] = [x for x in map(no_emoji, c['highlights']) if x]
+    c['highlights'] = [x for x in map(no_emoji, [h for h in c['highlights'] if not customer_words(h, L)]) if x]
     c['services'] = [{'name': no_emoji(x['name']), 'desc': no_emoji(x['desc'])} for x in c['services'] if no_emoji(x['name'])]
     for x in (pick.get('reviews') or [])[:3]:
         if isinstance(x, dict):
             q, who = _review_split(get(x.get('quote')))
-            who = get(x.get('who')) or who
+            who = who_said(x.get('quote'), x.get('who'), L) or who
             q = trim_quote(q, 320) if q else None
             if q and len(who) <= 40: c['reviews'].append({'quote': q, 'who': who})
     return c
