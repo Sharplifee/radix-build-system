@@ -1,22 +1,21 @@
 name: Grade websites
 on:
-  schedule:
-    - cron: '41 9 * * *'   # daily, 2:41 AM Mountain (3:41 in summer): anything new or left over
   workflow_dispatch:
     inputs:
       check: { description: 'Re-judge this many already graded sites and report agreement (writes nothing)', default: '0' }
-      max: { description: 'Most sites per shard', default: '900' }
+      scope: { description: 'app = only businesses already in the app; new = only ones not in it yet; all', default: 'new' }
+      max: { description: 'Most sites per shard', default: '10' }
 concurrency: { group: grade-sites }
 jobs:
   grade:
     runs-on: ubuntu-latest
     timeout-minutes: 175
     strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4] } }
-    env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', CHECK: '${{ inputs.check }}', MAX: '${{ inputs.max }}' }
+    env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', CHECK: '${{ inputs.check }}', MAX: '${{ inputs.max }}', SCOPE: '${{ inputs.scope }}' }
     steps:
       - uses: actions/checkout@v4
       - run: pip install -q playwright pillow && python3 -m playwright install --with-deps chromium >/dev/null
       - run: |
           if [ "${CHECK:-0}" != "0" ]; then
             if [ "${{ matrix.shard }}" = "0" ]; then python3 grader/grade_sites.py --check "$CHECK"; fi
-          else python3 grader/grade_sites.py --shard ${{ matrix.shard }} --of 5 --max "${MAX:-900}"; fi
+          else python3 grader/grade_sites.py --shard ${{ matrix.shard }} --of 5 --max "${MAX:-10}" --scope "${SCOPE:-new}"; fi
