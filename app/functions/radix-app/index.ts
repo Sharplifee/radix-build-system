@@ -133,7 +133,7 @@ async function allLeads() {
     const r = await db(`lead_engine_leads?select=id,name,niche,city,address,phone,website,rating,reviews,tier,score,site_kind,presence,alive,angle,signals,choke_points,pressure,social,profile,vision,updated_at&order=id&limit=1000&offset=${off}`);
     if (!r.ok) throw new Error("lead list read failed " + r.status);
     out.push(...r.body.filter(isTarget).map(appLead));
-    drop.push(...r.body.filter(isModern).map((x: any) => x.id));
+    drop.push(...r.body.filter((x: any) => isModern(x) || x.profile?.closed).map((x: any) => x.id));
     if (r.body.length < 1000) break;
   }
   LEADS_CACHE = { at: Date.now(), rows: out, drop };
@@ -281,7 +281,7 @@ Deno.serve(async (req) => {
         // Human look gate (Connor, Dec 20, 2026): a design counts as looked at once someone opened it from the app (tag desk) after it was built.
         const sites = Object.values(latest).flatMap((j: any) => [j.site_a, j.site_b]).filter(Boolean);
         if (sites.length) {
-          const ev = await db(`radix_site_events?select=site,at&kind=eq.open&tag=eq.desk&site=${inList(sites)}&order=at.desc&limit=5000`);
+          const ev = await db(`radix_site_events?select=site,at&ua=not.ilike.*headless*&kind=eq.open&tag=eq.desk&site=${inList(sites)}&order=at.desc&limit=5000`);
           if (ev.ok) {
             const last: Record<string, string> = {};
             for (const x of ev.body) if (!last[x.site]) last[x.site] = x.at;

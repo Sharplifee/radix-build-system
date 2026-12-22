@@ -141,8 +141,8 @@ def chain(J, times):
     ff = fs[0].get('facts') or {}
     if str(ff.get('not_ready_reason') or '').startswith('they say'):   # closed, or not taking customers: not a lead, so it leaves the Leads list
         try:
-            v = (api('/rest/v1/lead_engine_leads?select=vision&id=eq.' + q(lead_id)) or [{}])[0].get('vision') or {}
-            api('/rest/v1/lead_engine_leads?id=eq.' + q(lead_id), 'PATCH', {'vision': {**v, 'v': 'skip', 'why': ff['not_ready_reason']}}, 'return=minimal')
+            p = (api('/rest/v1/lead_engine_leads?select=profile&id=eq.' + q(lead_id)) or [{}])[0].get('profile') or {}
+            api('/rest/v1/lead_engine_leads?id=eq.' + q(lead_id), 'PATCH', {'profile': {**p, 'closed': ff['not_ready_reason']}}, 'return=minimal')
         except Exception as e: log(lead_id, 'not_a_lead', False, {'error': str(e)[:160]}, job_id)
     if ff.get('builder_ready') is False and not (ff.get('skip') or {}).get('skip'): raise Final('Not enough to build from: ' + str(ff.get('not_ready_reason') or 'nothing usable was found online'))
 
