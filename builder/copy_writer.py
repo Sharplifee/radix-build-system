@@ -16,7 +16,7 @@ Answer with JSON only, exactly this shape (numbers are line numbers from SOURCE 
 Never pick navigation, prices-in-a-shop-grid, cookie text, legal text, addresses, phone numbers, emails or opening hours.
 The headline must be short: 12 words or fewer whenever any fitting line is that short. Never use a long paragraph as the headline.
 Start "about" with a line that makes sense on its own, never one that points back to something else ("While there, he...", "This also...").
-Prefer reviews of one to three sentences. Never use a customer's words as a highlight, headline or about line.
+When there are several reviews, prefer the ones that are short in full; use the line that holds the whole review, never one sentence taken out of a longer review. Never use a customer's words as a highlight, headline or about line.
 Use null or [] when nothing fits. A line may be used only once."""
 
 VOICE = {'a': 'Pick the most direct headline.', 'b': 'If they have a second good headline or tagline, pick that one instead.'}
@@ -204,7 +204,7 @@ def assemble(pick, L):
         if isinstance(x, dict):
             q, who = _review_split(get(x.get('quote')))
             who = who_said(x.get('quote'), x.get('who'), L) or who
-            q = trim_quote(q, 320) if q else None
+            q = trim_quote(q, 2000) if q else None   # reviews stay whole (Connor, Dec 20)
             if q and len(who) <= 40: c['reviews'].append({'quote': q, 'who': who})
     return c
 
