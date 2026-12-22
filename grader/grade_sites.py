@@ -25,6 +25,7 @@ MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite']
 OLDB = {'GoDaddy builder': r'img1\.wsimg\.com|godaddy\.com/websites|Starfield Technologies', 'Weebly': r'weebly\.com|editmysite', 'Homestead': r'homestead\.com', 'Webs.com': r'webs\.com|freewebs', 'Jimdo': r'jimdo', 'Google Sites': r'sites\.google\.com', 'Yola': r'yola'}
 BLOCK = r'just a moment|attention required|access denied|are you a robot|verify you are human|you have been blocked|cf-browser-verification|pardon our interruption|request blocked'
 PARK = r'domain (is )?for sale|buy this domain|this domain (may be|is) for sale|parked free|account suspended|hugedomains|website expired'
+ERRPAGE = r'error 1\d{3}|dns resolution error|page (can ?not|cannot|can.t) be (displayed|found)|404 (not found|error)|error 404|site (is )?not found|this site can.t be reached|service unavailable|internal server error|no longer available|존재하지 않는|store (is )?(currently )?unavailable'
 PROMPT = """You are screening local small-business websites for a web designer who rebuilds outdated sites. Most customers will see these sites on a phone, so judge the MOBILE experience first.
 This is NAME, a BUSINESS. The image is the top two screens of its homepage on an iPhone. Judge it the way an experienced designer would in 2-3 seconds, weighing: overall design and how current it looks; UI (readability, spacing, hierarchy, tap-friendly buttons, a clear mobile menu); features (an obvious way to call, book, order or get a quote near the top); and function (does it fit the phone, or is it a shrunk desktop page, cut off, overlapping or broken).
 Automated hints (can be wrong; trust what you see in the image): MEASURED
@@ -212,7 +213,7 @@ async def look(br, dev, url):
 async def main(a):
     rows = []
     cols = 'id,name,niche,website,rating,reviews,tier,score,vision,source,signals'
-    filt = 'site_kind=eq.ok&website=not.is.null&' + ('vision->>v=in.(redesign,maybe,skip)' if a.check else 'or=(vision.is.null,vision->>v.is.null)')
+    filt = 'site_kind=eq.ok&website=not.is.null&' + ('vision->>v=eq.maybe&vision->>by=not.is.null' if a.scope == 'recheck' else 'vision->>v=in.(redesign,maybe,skip)' if a.check else 'or=(vision.is.null,vision->>v.is.null)')
     for off in range(0, 50000, 1000):
         r = api(f'/rest/v1/lead_engine_leads?select={cols}&{filt}&order=id&limit=1000&offset={off}') or []
         rows += r
@@ -221,7 +222,7 @@ async def main(a):
         rows.sort(key=lambda r: hashlib.md5(r['id'].encode()).hexdigest()); rows = rows[:a.check]
     else:
         listed = lambda r: bool(r.get('signals'))   # an ungraded site with findings on it was already in the app before grading
-        rows = [r for r in rows if a.scope == 'all' or listed(r) == (a.scope == 'app')]
+        rows = [r for r in rows if a.scope in ('all', 'recheck') or listed(r) == (a.scope == 'app')]
         rows = [r for r in rows if int(hashlib.md5(r['id'].encode()).hexdigest(), 16) % a.of == a.shard and (r.get('vision') or {}).get('tries', 0) < 3][:a.max]
     ids = KEY_IDS[a.shard % len(KEY_IDS):] + KEY_IDS[:a.shard % len(KEY_IDS)]   # own key first, the others when it is busy or used up
     kv = {r['id']: r['value'] for r in api(f"/rest/v1/credentials_registry?select=id,value&is_active=eq.true&id=in.({','.join(map(str, ids))})")}
@@ -248,6 +249,11 @@ async def main(a):
                 return
             return await unseen('did not load: ' + (re.search(r'(ERR_\w+|Timeout)', s) or [s[:40]])[0])
         if re.search(BLOCK, m['title'] + ' ' + m['text'][:600], re.I) or m['status'] in (401, 403, 429): return await unseen('refuses automated visitors', True)
+        body_len = len(re.sub(r'\s+', '', m['text']))
+        if m['status'] in (404, 410, 530) or (body_len < 1500 and re.search(ERRPAGE, m['title'] + ' ' + m['text'][:1500], re.I)):
+            out['shows an error page'] += 1
+            if not a.check: await run(save, l, {'site_kind': 'down', 'vision': {'v': 'down', 'tries': tries, 'at': at}, 'signals': [['Website broken', 'Their web address opens to an error page instead of a website.']], 'tier': 'B' if (l.get('reviews') or 0) >= 3 else 'C'})
+            return
         if m['status'] >= 500: return await unseen(f"server error: {m['status']}")
         v = await run(J.ask, l, m, jpg)
         if v is None: stop[0] = True; return
@@ -286,6 +292,6 @@ async def main(a):
         except Exception as e: print('log failed', e)
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--shard', type=int, default=0); ap.add_argument('--of', type=int, default=1); ap.add_argument('--max', type=int, default=10); ap.add_argument('--scope', default='new', choices=['new', 'app', 'all'])
+ap.add_argument('--shard', type=int, default=0); ap.add_argument('--of', type=int, default=1); ap.add_argument('--max', type=int, default=10); ap.add_argument('--scope', default='new', choices=['new', 'app', 'all', 'recheck'])
 ap.add_argument('--minutes', type=int, default=150); ap.add_argument('--check', type=int, default=0)
 asyncio.run(main(ap.parse_args()))
