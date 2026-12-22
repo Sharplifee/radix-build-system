@@ -15,7 +15,6 @@ if '--out' in sys.argv: args.remove(out)
 os.makedirs(out, exist_ok=True)
 builder = os.path.join(ROOT, 'builder', 'build.py')
 standin = not os.path.exists(builder)
-if standin: builder = os.path.join(ROOT, 'runner', 'standins', 'build.py')
 S = Supa(); rows = []
 for lead_id in args:
     L = (S.get('/rest/v1/lead_engine_leads?select=id,name&id=eq.' + urllib.parse.quote(lead_id, safe='')) or [None])[0]

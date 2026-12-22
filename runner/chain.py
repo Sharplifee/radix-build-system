@@ -60,10 +60,9 @@ def cmd(argv, timeout=STEP_TIMEOUT, env=None):
 
 def last_line(s): return (s.strip().splitlines() or [''])[-1][:400]
 
-# Real commands win automatically once their job puts them in the repo; until then the marked stand-ins run.
 def builder():
     real = os.path.join(ROOT, 'builder', 'build.py')
-    return (real, False) if os.path.exists(real) else (os.path.join(ROOT, 'runner', 'standins', 'build.py'), True)
+    return real, False       # no stand-in: a page is only ever built from a picked design
 def checker():
     real = os.path.join(ROOT, 'checker', 'check.py')
     return (real, False) if os.path.exists(real) else (os.path.join(ROOT, 'runner', 'standins', 'check.py'), True)
@@ -146,6 +145,13 @@ def chain(J, times):
         except Exception as e: log(lead_id, 'not_a_lead', False, {'error': str(e)[:160]}, job_id)
     if ff.get('builder_ready') is False and not (ff.get('skip') or {}).get('skip'): raise Final('Not enough to build from: ' + str(ff.get('not_ready_reason') or 'nothing usable was found online'))
 
+    # The look comes only from the designs Connor has picked for this kind of business. None picked: stop here and say which.
+    from design import references as REFS
+    btype = ((ff.get('business') or {}).get('type_read') or L.get('niche') or '').strip()
+    try: refs = REFS.picks_for(btype)
+    except REFS.NoPicks as e: log(lead_id, 'references', False, {'type': btype, 'error': str(e)}, job_id); raise Final(str(e)[0].upper() + str(e)[1:])
+    log(lead_id, 'references', True, {'type': btype, 'picks': [{'id': r['id'], 'url': r['url'], 'for': r['search_label']} for r in refs]}, job_id)
+
     # 2-3. Build a and b; check each; one rebuild with the problems passed along on a fail.
     bpath, b_stand = builder(); cpath, c_stand = checker()
     if b_stand or c_stand: log(lead_id, 'standins', True, {'builder': 'stand-in' if b_stand else 'real', 'checker': 'stand-in' if c_stand else 'real'}, job_id)
@@ -179,6 +185,9 @@ def chain(J, times):
     # 4. Publish what passed; record links on the job and the lead's pipeline row.
     published = {}
     for v, (sid, f, score) in passed.items():
+        rid = re.search(r'<meta name="rx-ref" content="([^"]+)"', open(f, encoding='utf-8').read())
+        if not rid or not REFS.still_picked(rid.group(1)):      # turned off while this was building
+            problems_by_v[v] = ['the design it was built from is no longer picked']; log(lead_id, f'publish_{v}', False, {'error': problems_by_v[v][0], 'reference': rid and rid.group(1)}, job_id); continue
         rc, out, err, sec = cmd(['python3', 'runner/publish.py', sid, f, lead_id, v], timeout=300)
         times[f'publish_{v}'] = sec
         url = 'https://radix-sites.vercel.app/' + sid

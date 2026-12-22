@@ -1,4 +1,0 @@
-[
- {"id":"calm-clean","name":"Calm Clean (stand-in)","mood":"light, airy, modern, rounded","fits":["dentist","med spa","massage therapy","accountant","photographer","hair salon","nail salon","clinic","any"],"standin":true},
- {"id":"warm-editorial","name":"Warm Editorial (stand-in)","mood":"warm, crafted, serif headings, square corners","fits":["florist","bakery","clothing boutique","restaurant","furniture store","barber shop","gift shop","jewelry store","quilt shop","any"],"standin":true}
-]

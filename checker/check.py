@@ -629,6 +629,16 @@ def chk_look(B, S, enabled):
     return result(len(good) == len(qs), frac, probs, model=info['model'], key_id=info['account'], tried=info['tried'], answers=ans, severe=severe)
 
 
+def chk_reference(html):
+    """The page must be built from a design that is picked right now."""
+    from design import references as REFS
+    m = re.search(r'<meta name="rx-ref" content="([^"]+)"', html)
+    if not m: return result(False, 0, ['the page does not say which picked design it was built from'])
+    try: ok = REFS.still_picked(m.group(1))
+    except Exception as ex: return result(False, 0, [str(ex)[:160]])
+    return result(ok, problems=[] if ok else [f'picked design {m.group(1)} has been turned off'], ref=m.group(1))
+
+
 def chk_ab(B, other_row, other_shot, version):
     other = 'b' if version == 'a' else 'a'
     if not other_row and not other_shot: return result(None, 0, [], skipped=True, note=f'version {other} not checked yet')
@@ -677,6 +687,7 @@ def main():
     C['main_action'] = chk_main_action(B, FX)
     C['required'] = chk_required(B, html, site_id)
     C['not_chain'] = chk_not_chain(FX)
+    C['reference'] = chk_reference(html)
     t = time.time(); C['look'] = chk_look(B, S, not A.no_vision); T['look'] = round(time.time() - t, 1)
     C['a_b_differ'] = chk_ab(B, other_row, other_shot, A.version)
 

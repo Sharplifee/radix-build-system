@@ -1,5 +1,0 @@
-/* stand-in style: calm-clean. All looks come from variables set by the builder. */
-.rx-btn{border-radius:999px}
-.rx-card{box-shadow:var(--shadow)}
-.rx-eyebrow{letter-spacing:.08em;text-transform:uppercase;font-size:13px;font-weight:600;color:var(--accent-ink)}
-h1,h2,h3{font-weight:800;letter-spacing:-.02em}

@@ -16,8 +16,9 @@ WEIGHTS = {
     'not_chain': 5,     # 9
     'look': 7,          # 10
     'a_b_differ': 3,    # 11
+    'reference': 0,     # 12: no points, but a hard rule: built from a design picked right now
 }
-HARD = {'loads', 'layout', 'facts', 'filler', 'required', 'not_chain'}
+HARD = {'loads', 'layout', 'facts', 'filler', 'required', 'not_chain', 'reference'}
 # The theme check is soft for small contrast slips, but becomes a hard fail when the switch does nothing
 # or a theme is unreadable (over a fifth of the text, or anything under 2:1): the switch is a required part.
 PASS_SCORE = 70

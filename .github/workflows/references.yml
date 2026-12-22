@@ -1,0 +1,14 @@
+name: References
+# Studies any newly picked design and reports which kinds of business have picks. Builds nothing.
+on: { workflow_dispatch: {} }
+env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}' }
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q pillow && npm i -g -s @anthropic-ai/claude-code
+      - run: python3 design/references.py --study
+      - if: always()
+        run: python3 design/references.py --coverage
