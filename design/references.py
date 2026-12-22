@@ -63,21 +63,23 @@ def fits(btypes, labels):
         inn = ','.join('"' + b.replace('\\', '').replace('"', '') + '"' for b in btypes[i:i + 60])
         for r in _db('radix_reference_matches?select=btype,label,fits&limit=10000&btype=in.(' + urllib.parse.quote(inn) + ')') or []: known[(r['btype'], r['label'])] = r['fits']
     todo = [b for b in btypes if any((b, l) not in known for l in labels)]
-    for i in range(0, len(todo), 40):
-        part = todo[i:i + 40]
-        p = ('A web design studio keeps website designs filed under these labels:\n' + '\n'.join(f'{n}. {l}' for n, l in enumerate(labels, 1)) +
-             '\n\nFor each kind of business below, give the numbers of the labels it belongs under. A business belongs under a label only when the label names that kind of business or a group that plainly includes it '
-             '(a plumber belongs under home services; a dentist under health clinics; a sushi bar under restaurants). '
+    def ask(part):
+        p = ('A web design studio keeps website designs filed under these labels:\n' + '\n'.join('- ' + l for l in labels) +
+             '\n\nFor each kind of business listed below, name the labels it belongs under, copied exactly. A business belongs under a label only when the label names that kind of business or a group that plainly includes it '
+             '(a barber shop belongs under Barbershops; a plumber under home services; a dentist or chiropractor under dental and health clinics; a sushi bar under restaurants; a real estate agent under real estate agent labels). '
              'A similar or neighbouring trade does not belong (a hair salon is not a barbershop; a car wash is not a car dealer; a gym is not a health clinic). '
-             'Labels that name a type of website, not a type of business (online store, portfolio, lead generation, showcase, web app), fit only a business that is itself exactly that, such as an online-only shop. '
-             'When unsure, or when the text is not really a kind of business, give an empty list. JSON shape: {"1": [3], "2": []}\n\n' + '\n'.join(f'{n}. {b}' for n, b in enumerate(part, 1)))
-        a, info = ai.ask_json(p, valid=lambda d: all(isinstance(d.get(str(n)), list) for n in range(1, len(part) + 1)), timeout=150)
-        rows = []
-        for n, b in enumerate(part, 1):
-            yes = {int(x) for x in a[str(n)] if str(x).isdigit()}
-            for m, l in enumerate(labels, 1):
-                if (b, l) in known: continue
-                known[(b, l)] = m in yes; rows.append({'btype': b, 'label': l, 'fits': m in yes, 'model': info['model']})
+             'Labels that name a type of website, not a type of business (e-commerce, portfolio, lead generation, showcase, web app), fit only a business that is itself exactly that, such as an online-only shop. '
+             'When unsure, or when the text is not really a kind of business, give an empty list. Think about each one separately. '
+             'JSON shape, with every business below as a key: {"plumber": ["Lawn care & home services"], "gas station": []}\n\n' + '\n'.join('- ' + b for b in part))
+        a, info = ai.ask_json(p, valid=lambda d: all(isinstance(d.get(b), list) and all(x in labels for x in d[b]) for b in part), timeout=150)
+        return a, info['model']
+    for i in range(0, len(todo), 25):
+        part = todo[i:i + 25]; a, model = ask(part)
+        none = [b for b in part if not a[b]]
+        if none:                       # nothing fitted: ask once more before settling on "no picks for this"
+            a2, _ = ask(none); a.update({b: a2[b] for b in none})
+        rows = [{'btype': b, 'label': l, 'fits': l in a[b], 'model': model} for b in part for l in labels if (b, l) not in known]
+        for r in rows: known[(r['btype'], r['label'])] = r['fits']
         if rows: _db('radix_reference_matches?on_conflict=btype,label', 'POST', rows, 'resolution=ignore-duplicates,return=minimal')
     return {b: {l for l in labels if known.get((b, l))} for b in btypes}
 

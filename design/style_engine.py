@@ -127,6 +127,8 @@ def make(ref, rec, flip=False):
             sel = f':root[data-theme={mode}]' + ('' if name == 'base' else f' .t-{name}'); css.append(f'{sel}{{{vs(t[name])}' + (f';color-scheme:{mode}' if name == 'base' else '') + '}')
     css.append(':root:not([data-theme]){' + vs(m[native]['base']) + '}')
     css.append(open(os.path.join(HERE, 'core.css')).read())
+    for mode, t in m.items():
+        if dark(t[rec['tones']['hero']]['bg']): css.append(f':root[data-theme={mode}] .rx-header .rx-logo{{background:#fff;padding:4px 8px;border-radius:var(--rx-r-sm)}}')
     fams = list(dict.fromkeys([hf[1], bf[1]] + ([FONTS['JetBrains Mono'][1]] if rec['labels'] == 'mono' else [])))
     tones = dict(rec['tones'])
     return {'id': f"ref-{ref['id']}" + ('-flip' if flip else ''), 'ref': ref['id'], 'css': '\n'.join(css), 'google': 'https://fonts.googleapis.com/css2?' + '&'.join('family=' + f for f in fams) + '&display=swap',

@@ -277,7 +277,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     about_img = next((i for i in rest if i['w'] >= ABOUT_MIN_W), None)
     gallery = [i for i in rest if i is not about_img]
     gallery = gallery[:6] if len(gallery) >= 6 else gallery[:3] if len(gallery) >= 3 else []
-    k = 1 if len(c['headline']) <= 20 else .78 if len(c['headline']) <= 38 else .6 if len(c['headline']) <= 62 else .48
+    k = 1 if len(c['headline']) <= 20 else .88 if len(c['headline']) <= 32 else .7 if len(c['headline']) <= 50 else .52
     t = lambda b: 't-' + tones[b]
     def img(i, eager=False):
         return f'<img src="{e(i["url"])}" data-orig="{e(i["src"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" {"fetchpriority=high" if eager else "loading=lazy"} decoding="async">'
@@ -298,7 +298,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         nav_l['about'] = 'About'
         ticks = ('<ul class="b5-ticks">' + ''.join(f'<li>{e(h)}</li>' for h in c['highlights']) + '</ul>') if c['highlights'] else ''
         blocks['about'] = (f'<section class="rx-about a-{rec["about"]} {t("about")}{" rx-has-media" if about_img else ""}" id="about" data-sec="about"><div class="rx-wrap rx-about-in"><div class="rx-about-text">'
-                     f'<p class="rx-eyebrow">About</p><h2>About {e(name)}</h2><p>{e(c["about"])}</p>{ticks}</div>'
+                     f'<p class="rx-eyebrow">About</p><h2>About {e(name)}</h2><div class="b5-txt"><p>{e(c["about"])}</p>{ticks}</div></div>'
                      + (f'<figure class="rx-about-media">{img(about_img)}</figure>' if about_img else '') + '</div></section>')
     if gallery:
         nav_l['gallery'] = 'Photos'
@@ -338,7 +338,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
             f'<script>{THEME_JS % st["native"]}</script>'
             + (f'<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{e(gcss)}">' if gcss else '')
             + f'<style>\n{st["css"]}</style></head><body class="{st["body"]}">'
-            f'<header class="rx-header" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}<span class="b5-name">{e(name)}</span></a>'
+            f'<header class="rx-header {t("hero")}" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}<span class="b5-name">{e(name)}</span></a>'
             f'<nav class="rx-nav">{navhtml}</nav><button class="rx-theme" id="rxTheme" type="button" data-track="theme-switch" aria-label="Switch light and dark">{THEME_ICON}</button>'
             f'<a class="rx-btn rx-btn-primary" data-track="cta-top" href="{e(cta)}">{e(cta_short)}</a></div></header><main>'
             + ''.join(parts) +

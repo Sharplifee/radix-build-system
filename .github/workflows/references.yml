@@ -10,5 +10,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: pip install -q pillow && npm i -g -s @anthropic-ai/claude-code
       - run: python3 design/references.py --study
+      - run: python3 design/tests/test_references.py
       - if: always()
         run: python3 design/references.py --coverage
