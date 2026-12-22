@@ -38,6 +38,19 @@ Rate "dated" honestly across the full range: a clean modern site is 1-3, plain b
 Use "unseen" (dated 0) only when you cannot see the business's own site: a blank or single-color screen, a network or proxy error, a bot or security check, or a cookie or popup wall covering nearly everything.
 size: "large" only when the name or page clearly shows a national or regional chain, a franchise, a big company, a government office, a school or a church; "local" for an independent local business; otherwise "unsure".
 flags: any of ["not built for phones","dated design","cluttered","hard to read","tiny buttons","no clear call or booking","broken layout","generic template","site disabled","low-quality images","modern"]"""
+STRONG = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-2.5-flash']
+CONFIRM = """A first reviewer says the website of NAME (a BUSINESS) looks outdated on a phone and should be rebuilt. You are the second reviewer, and you are skeptical: we are about to tell the owner their site looks old, and saying that about a decent site is embarrassing and costs us the sale.
+The image is the top two screens of their homepage on an iPhone. Ignore cookie notices, chat bubbles, pop-ups and blank areas where pictures had not loaded yet.
+A site is NOT outdated if it fits the phone, has readable modern type, a normal mobile menu, reasonable spacing and clear buttons, even when it is plain, generic, templated, text-heavy or a bit boring.
+It IS outdated only if you can point to concrete, visible things an ordinary customer would notice: desktop page shrunk onto a phone, tiny or cramped text, text overlapping or cut off or unreadable over a photo, clip-art or stretched blurry pictures, clashing colors, default browser styling, unstyled or broken layout, or a look clearly from before about 2015.
+Reply with JSON only: {"defects":["each concrete visible defect, short"],"outdated":true|false,"score":1-10,"reason":"under 16 words, the most visible problem, plain English"}
+score: 1 = current and polished, 5 = plain but fine, 7 = a customer would notice it is old, 10 = embarrassing."""
+HIDE = '''()=>{const rx=/cookie|consent|gdpr|usercentrics|onetrust|chat|widget|popup|modal|intercom|tawk|podium|birdeye|accessib|userway/i;let n=0;
+ for(const e of document.querySelectorAll('body *')){const s=getComputedStyle(e);if(s.position!=='fixed'&&s.position!=='sticky')continue;
+  const id=(e.id+' '+(e.className&&e.className.baseVal===undefined?e.className:'')+' '+(e.src||'')),r=e.getBoundingClientRect();
+  if(rx.test(id)||e.tagName==='IFRAME'||(/cookie|privacy settings|consent/i.test((e.innerText||'').slice(0,600))&&r.height>60&&r.top>40)||(r.top>innerHeight*.45&&r.height<260)){e.style.setProperty('display','none','important');n++}}
+ for(const e of document.querySelectorAll('[class*=cookie i],[id*=cookie i],[id*=usercentrics],[class*=chat-widget i]')){if(!/^(BODY|HTML|MAIN)$/.test(e.tagName)){e.style.setProperty('display','none','important')}}
+ return n}'''
 PROBE = '''()=>{const vw=innerWidth,de=document.documentElement;
  const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.top<innerHeight*2};
  const imgs=[...document.images];
@@ -50,45 +63,47 @@ PROBE = '''()=>{const vw=innerWidth,de=document.documentElement;
 class Judge:
     def __init__(self, keys):
         self.lanes = [{'m': m, 'k': k, 'id': i, 'next': 0.0} for m in MODELS for i, k in keys]
+        self.strong = [{'m': m, 'k': k, 'id': i, 'next': 0.0} for m in STRONG for i, k in keys]
         self.lock = threading.Lock(); self.used = collections.Counter(); self.errs = collections.Counter()
 
-    def lane(self, avoid=None):
+    def lane(self, strong=False):
         while True:
             with self.lock:
                 now = time.time()
-                lanes = [L for L in self.lanes if L['m'] != avoid]
+                lanes = self.strong if strong else self.lanes
                 if all(L['next'] == float('inf') for L in lanes): return None
                 for L in lanes:
                     if L['next'] <= now:
-                        L['next'] = now + 60 / 14; return L
+                        L['next'] = now + (60 / 8 if strong else 60 / 14); return L
                 wait = min(L['next'] for L in lanes) - now
             time.sleep(max(.2, min(wait, 30)))
 
     def ask(self, lead, m, jpg):
-        """One judge; when it says redesign, a different model has to agree. If it does not, the site is only a 'maybe'."""
-        v = self.once(lead, m, jpg)
-        if not v or v.get('verdict') != 'redesign': return v
-        w = self.once(lead, m, jpg, avoid=v['by'])
-        if w is None: return None
-        if not w.get('verdict'): return w
-        v['second'] = {'v': w['verdict'], 'd': w.get('dated'), 'by': w['by']}
-        if w['verdict'] != 'redesign' or ((v.get('dated') or 0) + (w.get('dated') or 0)) / 2 < 6.5:
-            v['verdict'] = 'maybe'; v['reason'] = w.get('reason') or v.get('reason')
+        """One quick judge; when it says redesign, a stronger, skeptical judge has to confirm with concrete defects."""
+        meas = f"sideways scrolling: {'yes' if m['overflow'] else 'no'}; tap-to-call link near top: {'yes' if m['tel'] else 'not found'}"
+        fill = lambda t: t.replace('MEASURED', meas).replace('BUSINESS', lead.get('niche') or 'local business').replace('NAME', lead['name'])
+        v = self.once(fill(PROMPT), jpg)
+        if not v or not v.get('by') or v.get('verdict') != 'redesign': return v
+        w = self.once(fill(CONFIRM), jpg, True)
+        if w is None or not w.get('by'): return w
+        v['second'] = {'outdated': w.get('outdated'), 'd': w.get('score'), 'defects': (w.get('defects') or [])[:5], 'by': w['by']}
+        if w.get('outdated') is True and (w.get('score') or 0) >= 7 and w.get('defects'):
+            v['reason'] = w.get('reason') or v.get('reason'); v['dated'] = w['score']
+        else:
+            v['verdict'] = 'maybe' if (w.get('score') or 0) >= 4 else 'skip'; v['reason'] = w.get('reason') or v.get('reason'); v['dated'] = min(v.get('dated') or 5, w.get('score') or 5)
         return v
 
-    def once(self, lead, m, jpg, avoid=None):
-        meas = f"sideways scrolling: {'yes' if m['overflow'] else 'no'}; tap-to-call link near top: {'yes' if m['tel'] else 'not found'}"
-        prompt = PROMPT.replace('MEASURED', meas).replace('BUSINESS', lead.get('niche') or 'local business').replace('NAME', lead['name'])
+    def once(self, prompt, jpg, strong=False):
         body = json.dumps({'contents': [{'parts': [{'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(jpg).decode()}}, {'text': prompt}]}],
                            'generationConfig': {'temperature': 0, 'responseMimeType': 'application/json'}}).encode()
         for _ in range(14):
-            L = self.lane(avoid)
+            L = self.lane(strong)
             if L is None: return None
             try:
-                r = urllib.request.urlopen(urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{L['m']}:generateContent", data=body, headers={'x-goog-api-key': L['k'], 'Content-Type': 'application/json'}), timeout=60)
+                r = urllib.request.urlopen(urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{L['m']}:generateContent", data=body, headers={'x-goog-api-key': L['k'], 'Content-Type': 'application/json'}), timeout=120 if strong else 60)
                 t = json.load(r)['candidates'][0]['content']['parts'][0]['text']
                 v = json.loads(t[t.index('{'):t.rindex('}') + 1])
-                if v.get('verdict') not in ('redesign', 'maybe', 'skip', 'unseen'): raise ValueError('odd verdict')
+                if (not isinstance(v.get('outdated'), bool)) if strong else (v.get('verdict') not in ('redesign', 'maybe', 'skip', 'unseen')): raise ValueError('odd verdict')
                 v['by'] = L['m']; self.used[f"{L['m']}/{L['id']}"] += 1
                 return v
             except urllib.error.HTTPError as e:
@@ -162,8 +177,10 @@ async def look(br, dev, url):
     try:
         p = await cx.new_page()
         r = await p.goto(url if '://' in url else 'http://' + url, timeout=30000, wait_until='domcontentloaded')
-        await p.wait_for_timeout(3500)
+        await p.wait_for_timeout(4500)
         m = await p.evaluate(PROBE); m['status'] = r.status if r else 0
+        try: await p.evaluate(HIDE)
+        except Exception: pass
         png = await p.screenshot(type='jpeg', quality=65, clip={'x': 0, 'y': 0, 'width': 390, 'height': 1688}, full_page=True, timeout=20000)
         return m, png
     finally:
