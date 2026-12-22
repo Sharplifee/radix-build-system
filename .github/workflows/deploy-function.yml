@@ -13,4 +13,4 @@ jobs:
           T=$(curl -sf "$SUPABASE_URL/rest/v1/credentials_registry?select=value&id=eq.62" -H "apikey: $K" -H "Authorization: Bearer $K" | python3 -c "import json,sys;print(json.load(sys.stdin)[0]['value'].strip())")
           echo "::add-mask::$T"; export SUPABASE_ACCESS_TOKEN="$T"
           mkdir -p "/tmp/d/supabase/functions/$NAME" && cp "app/functions/$NAME/index.ts" "/tmp/d/supabase/functions/$NAME/" && cd /tmp/d
-          npx -y supabase@latest functions deploy "$NAME" --project-ref lbvaosyfikkpvcwksiph --no-verify-jwt --use-api
+          npx -y supabase@latest functions deploy "$NAME" --project-ref lbvaosyfikkpvcwksiph --no-verify-jwt --use-api --yes
