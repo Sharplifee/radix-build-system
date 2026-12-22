@@ -61,7 +61,10 @@
       if (fixedish(e)) continue;
       for (const n of e.childNodes) {
         if (n.nodeType !== 3 || !n.textContent.trim()) continue;
-        const rg = D.createRange(); rg.selectNodeContents(n); const r = rg.getBoundingClientRect();
+        const rg = D.createRange(); rg.selectNodeContents(n); const q = rg.getBoundingClientRect();
+        // some display fonts have a box much taller than their letters: measure the letters, not the box
+        const line = (rg.getClientRects()[0] || q).height, pad = Math.max(0, (line - (parseFloat(cs(e).fontSize) || line)) / 2);
+        const r = { left: q.left, right: q.right, top: q.top + pad, bottom: q.bottom - pad, width: q.width, height: q.height - 2 * pad };
         if (r.width > 1 && r.height > 1) boxes.push({ e, r, t: n.textContent.trim().slice(0, 40) });
       }
     }

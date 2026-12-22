@@ -475,7 +475,7 @@ B5_CSS = """
 .b5-ticks li{position:relative;padding-left:28px}
 .b5-ticks li::before{content:"";position:absolute;left:4px;top:.55em;width:11px;height:6px;border-left:2.5px solid var(--rx-accent-ink,currentColor);border-bottom:2.5px solid var(--rx-accent-ink,currentColor);transform:rotate(-45deg)}
 .b5-gal{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
-.b5-gal figure{margin:0}.b5-gal img{width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;display:block;border-radius:var(--rx-r-lg,8px)}
+.b5-gal figure{margin:0}.b5-gal img{width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;object-position:50% 25%;display:block;border-radius:var(--rx-r-lg,8px)}
 .b5-callbar{display:none}
 .b5-plain .rx-svc{min-height:0;padding-top:16px;padding-bottom:16px;display:flex;align-items:center}.b5-plain .rx-svc h3{margin:0}
 img{max-width:100%}

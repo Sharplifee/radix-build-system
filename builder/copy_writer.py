@@ -81,9 +81,13 @@ def trim_quote(q, n=320):
     """Keep a quote whole, or cut it at a sentence end. Never leave it stopping mid-sentence."""
     q = q.strip().strip('"\u201c\u201d').strip()
     if len(q) > n:
-        cut = max(q.rfind(x, 0, n) for x in '.!?')
-        if cut < 80: return None
-        q = q[:cut + 1]
+        keep = ''
+        for s in sentences(q):
+            if len(keep) + len(s) + 1 > n: break
+            keep = (keep + ' ' + s).strip()
+        if len(keep) < 40: return None
+        q = keep
+    if re.search(r'\b(?:Dr|Mr|Mrs|Ms|St)\.$', q): return None
     elif not re.search(r'[.!?\u2026)]$', q):
         return None
     return q
