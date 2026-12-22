@@ -152,10 +152,13 @@ def chain(J, times):
     work = tempfile.mkdtemp(prefix=f'rx{job_id}-'); passed = {}; problems_by_v = {}
     for v in ('a', 'b'):
         sid = site_id(L, v); f = os.path.join(work, sid + '.html'); problems = []
-        for attempt in (1, 2):
+        for attempt in (1, 2, 3):   # third try: a different style
             set_job(job_id, status='building'); t = time.time()
             env = {'RX_SITE_ID': sid}
             if problems: env['RX_PROBLEMS'] = json.dumps(problems)
+            if attempt == 3:
+                if str(problems[0] if problems else '').startswith('builder failed'): break
+                env['RX_OTHER_STYLE'] = '1'
             rc, out, err, sec = cmd(['python3', bpath, '--lead', lead_id, '--version', v, '--out', f], env=env)
             times[f'build_{v}{attempt}'] = sec
             if rc != 0 or not os.path.exists(f):

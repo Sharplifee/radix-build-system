@@ -41,6 +41,11 @@ def pick_style(niche, version, seed=None):
     ids = re.findall(r'[A-Za-z0-9_-]+', out.stdout)
     if len(ids) < 2: raise RuntimeError('style picker gave fewer than two styles: ' + (out.stdout + out.stderr)[:120])
     sid = ids[0] if version == 'a' else ids[1]
+    if os.environ.get('RX_OTHER_STYLE') and not standin:   # the usual style was turned down twice: try the next best fit, never the other version's style
+        for n in range(1, 40):
+            more = re.findall(r'[A-Za-z0-9_-]+', subprocess.run([sys.executable, picker, niche or 'local business', '--seed', f'{seed}-{version}{n}'], capture_output=True, text=True, timeout=60, cwd=ROOT).stdout)
+            alt = next((x for x in more[:2] if x not in ids[:2]), None)
+            if alt: sid = alt; break
     base = os.path.join(d, sid) if standin else os.path.join(d, 'styles', sid)
     st = json.load(open(os.path.join(base, 'style.json')))
     css_path = os.path.join(base, 'base.css')
