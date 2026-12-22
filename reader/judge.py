@@ -140,6 +140,9 @@ def builder_ready(f, score):
         return False, 'missing name or business type'
     if not contact:
         return False, 'no way to contact the business'
+    own = sum(len(x) for p in f.get('pages') or [] for x in (p.get('text') or []) + [h.get('t') or '' for h in p.get('headings') or []]) + sum(len(x) for x in f.get('about_text') or [])
+    if own < 300:
+        return False, f'only {own} characters of their own words could be found online, not enough to build from'
     if score < 40:
         return False, f'completeness {score} is under 40'
     return True, None

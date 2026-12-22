@@ -294,7 +294,7 @@ def read(lead_id, browser):
     dug = None
     if status not in ('ok', 'skipped') and not skip['skip']:
         try:
-            dug = dig(lead_id, L.get('name'), L.get('city'), {**(rec.get('social') or {}), **({'facebook': site} if 'facebook' in site else {}), **({'instagram': site} if 'instagram' in site else {})})
+            dug = dig(lead_id, L.get('name'), L.get('city'), {**(rec.get('social') or {}), **({'facebook': site} if 'facebook' in site else {}), **({'instagram': site} if 'instagram' in site else {})}, phone=L.get('phone'))
         except Exception as e:
             log(lead_id, 'social_dig', False, {'error': str(e)[:200]})
         # their profile often names their real website: read it like any other site
@@ -347,6 +347,7 @@ def read(lead_id, browser):
         f['images'], f['best_image'], f['image_counts'], f['images_dropped'] = imgs, best, counts, dropped
         if not f['title']:
             f['title'] = social_page.get('name')
+    if dug and dug.get('wrong_facebook'): f['social'].pop('facebook', None)
     if dug and (dug['posts'] or dug['images'] or dug['about']):
         used.append('social dig')
         if source == 'lead record': source = 'social dig'

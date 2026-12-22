@@ -74,6 +74,8 @@ def osm_lookup(lead):
     return None
 
 
+NOT_A_PROFILE = {'fb-answers', 'pages', 'people', 'groups', 'events', 'share', 'sharer', 'login', 'watch', 'photo', 'photos', 'reel', 'reels', 'explore', 'stories', 'plugins', 'tr', 'help', 'policies', 'ksltv'}
+
 def social_from_record(lead):
     out = {}
     soc = lead.get('social') or {}
@@ -85,8 +87,16 @@ def social_from_record(lead):
     keymap = {'fb': 'facebook', 'facebook': 'facebook', 'ig': 'instagram', 'instagram': 'instagram', 'tiktok': 'tiktok',
               'yelp': 'yelp', 'x': 'x', 'twitter': 'x', 'linkedin': 'linkedin', 'youtube': 'youtube', 'li': 'linkedin', 'yt': 'youtube', 'tt': 'tiktok'}
     for k, v in (soc.items() if isinstance(soc, dict) else []):
+        key = keymap.get(k.lower(), k.lower())
+        if isinstance(v, str) and v.startswith('{'):
+            try: v = json.loads(v)
+            except Exception: continue
+        if isinstance(v, dict):      # saved as a handle: {"h": "amysdogsalon", ...}
+            h = str(v.get('h') or '').strip().strip('/@')
+            if key in ('facebook', 'instagram') and re.fullmatch(r'[\w.\-]{3,80}', h) and h.lower() not in NOT_A_PROFILE and not h.endswith('.php'):
+                v = f'https://www.{key}.com/{h}'
         if isinstance(v, str) and v.startswith('http'):
-            out[keymap.get(k.lower(), k.lower())] = v
+            out[key] = v
     card = ((lead.get('profile') or {}).get('card') or {}).get('links') or {}
     for k, v in card.items() if isinstance(card, dict) else []:
         if isinstance(v, str) and v.startswith('http'):

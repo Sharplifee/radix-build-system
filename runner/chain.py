@@ -118,7 +118,7 @@ def chain(J, times):
 
     # 1. Fact sheet: read if missing or older than 30 days.
     t = time.time()
-    fs = api('/rest/v1/radix_fact_sheets?select=status,read_at,reader_version&lead_id=eq.' + q(lead_id))
+    fs = api('/rest/v1/radix_fact_sheets?select=status,read_at,reader_version,facts&lead_id=eq.' + q(lead_id))
     fresh = fs and fs[0]['read_at'] and datetime.datetime.fromisoformat(fs[0]['read_at'].replace('Z', '+00:00')) > \
         datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=FACT_MAX_AGE_DAYS)
     # a sheet from an older reader is read again (the reader gains new sources, like the Dec 20 social dig)
@@ -138,6 +138,8 @@ def chain(J, times):
             reason = (fs[0].get('facts') or {}).get('error', '')[:160]
             log(lead_id, 'read_fallback', True, {'note': 'site read failed; building from the lead record only', 'reason': reason}, job_id)
     times['read'] = round(time.time() - t, 1)
+    ff = fs[0].get('facts') or {}
+    if ff.get('builder_ready') is False and not (ff.get('skip') or {}).get('skip'): raise Final('Not enough to build from: ' + str(ff.get('not_ready_reason') or 'nothing usable was found online'))
 
     # 2-3. Build a and b; check each; one rebuild with the problems passed along on a fail.
     bpath, b_stand = builder(); cpath, c_stand = checker()

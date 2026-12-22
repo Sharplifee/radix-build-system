@@ -30,7 +30,10 @@ def actor(name, body, timeout=150):
     url = f'https://api.apify.com/v2/acts/{name}/run-sync-get-dataset-items?token={k}&timeout={timeout}'
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     d = json.loads(urllib.request.urlopen(req, timeout=timeout + 30).read())
-    return d if isinstance(d, list) else [d]
+    d = d if isinstance(d, list) else [d]
+    bad = [x for x in d if isinstance(x, dict) and x.get('error')]
+    if bad and len(bad) == len(d): raise RuntimeError(str(bad[0].get('errorDescription') or bad[0]['error']))
+    return d
 
 def _clean(t):
     return re.sub(r'\s+', ' ', str(t or '')).strip()
@@ -40,6 +43,20 @@ def _caption(t):
     t = re.sub(r'(\s*[•·.]\s*)+(?=#)', ' ', str(t or ''))
     t = re.sub(r'(\s#[\w]+)+\s*$', '', t)
     return _clean(t)
+
+# A link on their profile that is not a website of their own: maps pins, other platforms, booking and link pages.
+NOT_OWN_SITE = re.compile(r'(^|\.)(google\.[a-z.]+|about\.google|goo\.gl|g\.page|apple\.com|facebook\.com|fb\.(com|me)|instagram\.com|linktr\.ee|linkin\.bio|beacons\.ai|yelp\.com|youtube\.com|youtu\.be|tiktok\.com|twitter\.com|x\.com|pinterest\.com|linkedin\.com|nextdoor\.com|wa\.me|whatsapp\.com|calendly\.com|booksy\.com|vagaro\.com|styleseat\.com|doordash\.com|ubereats\.com|grubhub\.com|etsy\.com|amazon\.com|bing\.com|mapquest\.com|waze\.com|bit\.ly|tinyurl\.com)$', re.I)
+def own_site(u):
+    h = urllib.parse.urlparse(u if '//' in str(u) else 'https://' + str(u)).netloc.lower().split(':')[0]
+    return bool(h) and '.' in h and not NOT_OWN_SITE.search(h)
+
+_COMMON = set('the and of for in at llc inc co company utah services service shop store salon spa'.split())
+def same_business(name, title, phone, page_phone):
+    """The page is theirs when its phone matches or its name shares a real word with the business name."""
+    if digits10(phone) and digits10(phone) == digits10(page_phone): return True
+    w = lambda s: set(re.findall(r'[a-z0-9]{3,}', re.sub(r"['\u2019]", '', str(s or '').lower())))
+    a, b = w(name), w(title)
+    return not b or bool((a - _COMMON or a) & b)
 
 def find_profiles(name, city):
     out = {}
@@ -72,7 +89,7 @@ def keep_image(lead_id, src, alt, n):
     if not path: return None
     return {'src': src, 'stored': path, 'alt': alt[:160], 'w': w, 'h': h, 'source': 'social'}
 
-def dig(lead_id, name, city, social, max_posts=30, max_images=24):
+def dig(lead_id, name, city, social, max_posts=30, max_images=24, phone=None):
     t0 = time.time()
     social = {k: v for k, v in (social or {}).items() if v}
     got = {'phones': [], 'emails': [], 'about': [], 'posts': [], 'images': [], 'websites': [], 'social': {}, 'rating': None, 'categories': [], 'notes': []}
@@ -85,12 +102,14 @@ def dig(lead_id, name, city, social, max_posts=30, max_images=24):
     if fb:
         try:
             p = (actor('apify~facebook-pages-scraper', {'startUrls': [{'url': fb}]}) or [{}])[0]
+            if not same_business(name, p.get('title') or p.get('pageName'), phone, p.get('phone')):
+                got['notes'].append(f"that Facebook page is another business: {p.get('title')}"); got['wrong_facebook'] = True; got['social'].pop('facebook', None); social.pop('facebook', None); fb = None; p = {}
             for k in ('intro',):
                 if p.get(k): got['about'].append(_clean(p[k]))
             if p.get('phone'): got['phones'].append(p['phone'])
             if p.get('email') and not re.search(BAD_EMAIL, p['email'], re.I): got['emails'].append(p['email'].lower())
             for w in (p.get('websites') or []) + ([p['website']] if p.get('website') else []):
-                if w and not re.search(r'facebook|instagram|linktr', w, re.I): got['websites'].append(w)
+                if w and own_site(w): got['websites'].append(w)
             got['rating'] = p.get('rating'); got['categories'] = [c for c in (p.get('categories') or []) if c != 'Page']
             for k in ('coverPhotoUrl', 'profilePictureUrl'):
                 if p.get(k): pics.append((p[k], f"{name} {k[:5]}"))
@@ -99,7 +118,7 @@ def dig(lead_id, name, city, social, max_posts=30, max_images=24):
         except Exception as e:
             got['notes'].append('facebook page: ' + str(e)[:100])
         try:
-            for post in actor('apify~facebook-posts-scraper', {'startUrls': [{'url': fb}], 'resultsLimit': max_posts}):
+            for post in (actor('apify~facebook-posts-scraper', {'startUrls': [{'url': fb}], 'resultsLimit': max_posts}) if fb else []):
                 t = _caption(post.get('text'))
                 if len(t) >= 20: got['posts'].append({'text': t, 'from': 'facebook', 'url': post.get('url')})
                 for m in post.get('media') or []:
@@ -113,7 +132,7 @@ def dig(lead_id, name, city, social, max_posts=30, max_images=24):
         try:
             p = (actor('apify~instagram-profile-scraper', {'usernames': [handle]}) or [{}])[0]
             if p.get('biography'): got['about'].append(_clean(p['biography']))
-            if p.get('externalUrl') and not re.search(r'linktr|facebook|instagram', p['externalUrl'], re.I): got['websites'].append(p['externalUrl'])
+            if p.get('externalUrl') and own_site(p['externalUrl']): got['websites'].append(p['externalUrl'])
             if p.get('businessCategoryName'): got['categories'].append(p['businessCategoryName'])
             if p.get('businessEmail'): got['emails'].append(p['businessEmail'].lower())
             if p.get('businessPhoneNumber'): got['phones'].append(p['businessPhoneNumber'])

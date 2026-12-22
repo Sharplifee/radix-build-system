@@ -453,6 +453,7 @@ B5_CSS = """
 .b5-gal{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
 .b5-gal figure{margin:0}.b5-gal img{width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;display:block;border-radius:var(--rx-r-lg,8px)}
 .b5-callbar{display:none}
+.b5-plain .rx-svc{min-height:0;padding-top:16px;padding-bottom:16px;display:flex;align-items:center}.b5-plain .rx-svc h3{margin:0}
 img{max-width:100%}
 .b5-name{min-width:0}
 body{overflow-wrap:break-word}
@@ -465,7 +466,7 @@ body{overflow-wrap:break-word}
 }
 """
 
-HERO_MIN_W, ABOUT_MIN_W, GAL_MIN_W = 1240, 760, 520
+HERO_MIN_W, ABOUT_MIN_W, GAL_MIN_W, HALF_HERO_MIN_W = 1240, 760, 520, 540
 
 def render_design(F, st, css, c, imgs, logo, sid, logo_orig=None):
     sys.path.insert(0, os.path.join(ROOT, 'design'))
@@ -490,6 +491,8 @@ def render_design(F, st, css, c, imgs, logo, sid, logo_orig=None):
     social = [(SOC_NAMES.get(k, k.title()), k, v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')]
     # sharp enough for where it is shown (checker: 0.9x on PC, 1.4x on phone)
     hero_img = next((i for i in imgs if i['w'] >= i['h'] and i['w'] >= HERO_MIN_W), None)
+    if not hero_img and '.rx-hero.rx-has-media .rx-hero-in{grid-template-columns' in css:   # half-width top picture: Facebook-size photos are sharp enough
+        hero_img = next((i for i in imgs if i.get('kind') == 'img' and i['w'] >= HALF_HERO_MIN_W and i['w'] >= i['h'] * .55), None)
     rest = [i for i in imgs if i is not hero_img and i.get('kind') == 'img' and i['w'] >= GAL_MIN_W]
     about_img = next((i for i in rest if i['w'] >= ABOUT_MIN_W), None)
     gallery = [i for i in rest if i is not about_img]
@@ -508,8 +511,9 @@ def render_design(F, st, css, c, imgs, logo, sid, logo_orig=None):
                  + '</div></div>' + (f'<figure class="rx-hero-media">{img(hero_img, True)}</figure>' if hero_img else '') + '</div></section>')
     if c['services']:
         nav.append(('services', 'Services'))
-        cards = ''.join(f'<article class="rx-svc"><h3>{e(x["name"])}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in c['services'])
-        parts.append(f'<section class="rx-services" id="services" data-sec="services"><div class="rx-wrap"><div class="rx-head"><p class="rx-eyebrow">What we do</p><h2>Services</h2></div><div class="rx-svc-grid">{cards}</div></div></section>')
+        plain = sum(bool(x.get('desc')) for x in c['services']) * 2 < len(c['services'])   # mostly names: small boxes, not big empty ones
+        cards = ''.join(f'<article class="rx-svc"><h3>{e(x["name"])}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') and not plain else '') + '</article>' for x in c['services'])
+        parts.append(f'<section class="rx-services" id="services" data-sec="services"><div class="rx-wrap"><div class="rx-head"><p class="rx-eyebrow">What we do</p><h2>Services</h2></div><div class="rx-svc-grid{" b5-plain" if plain else ""}">{cards}</div></div></section>')
     if c['about']:
         nav.append(('about', 'About'))
         ticks = ('<ul class="b5-ticks">' + ''.join(f'<li>{e(h)}</li>' for h in c['highlights']) + '</ul>') if c['highlights'] else ''
@@ -688,7 +692,7 @@ def main():
         name = clean_name(lead.get('name') or F.get('site_name'))
         if not name: raise RuntimeError('fact sheet has no business name')
         if re.search(r',\s*CA\s+9\d{4}|,\s*California\b', lead.get('address') or ''): raise RuntimeError('California business, skipped')
-        own = sum(len(x) for p in F.get('pages') or [] for x in (p.get('text') or []) + [h.get('t') or '' for h in p.get('headings') or []])
+        own = sum(len(x) for p in F.get('pages') or [] for x in (p.get('text') or []) + [h.get('t') or '' for h in p.get('headings') or []]) + sum(len(x) for x in F.get('about_text') or [])
         if own < MIN_WORDS_CHARS: raise RuntimeError(f'fact sheet too thin to build a real page: only {own} characters of the business\'s own words')
         if re.search(r'/404(\.html?)?$|not[-_ ]found', F.get('final_url') or '', re.I): raise RuntimeError('the business site read was a not-found page')
         sid = site_id(lead.get('name') or F.get('site_name'), a.lead, a.version); detail['site_id'] = sid

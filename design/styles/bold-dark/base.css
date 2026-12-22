@@ -84,12 +84,12 @@ body.rx{margin:0;background:var(--rx-bg);color:var(--rx-text);font-family:var(--
 .rx-svc:nth-child(3n+2){background:var(--rx-surface2)}
 .rx-svc:hover{border-color:var(--rx-accent)}
 .rx-about{background:var(--rx-surface)}
-.rx-about-text{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);column-gap:var(--rx-s5);grid-auto-flow:row dense}
-.rx-about-text .rx-eyebrow{grid-column:1;grid-row:1}
-.rx-about-text h2{grid-column:1;grid-row:2 / span 4;align-self:start}
-.rx-about-text p:not(.rx-eyebrow){grid-column:2;color:var(--rx-muted)}
+.rx-about-text{display:flow-root}
+.rx-about-text .rx-eyebrow,.rx-about-text h2{float:left;clear:left;width:calc((100% - var(--rx-s5)) / 3)}
+.rx-about-text p:not(.rx-eyebrow),.rx-about-text ul{margin-left:calc((100% - var(--rx-s5)) / 3 + var(--rx-s5))}
+.rx-about-text p:not(.rx-eyebrow){color:var(--rx-muted)}
 .rx-about-media{margin-top:var(--rx-s4);margin-left:calc((100% - var(--rx-s5)) / 3 + var(--rx-s5));aspect-ratio:16/9}
-@media(max-width:820px){.rx-about-text{display:block}.rx-about-media{margin-left:0}}
+@media(max-width:820px){.rx-about-text .rx-eyebrow,.rx-about-text h2{float:none;width:auto}.rx-about-text p:not(.rx-eyebrow),.rx-about-text ul{margin-left:0}.rx-about-media{margin-left:0}}
 .rx-proof{background:var(--rx-surface)}
 .rx-proof-in{display:grid;gap:var(--rx-s5);grid-template-columns:auto 1fr;align-items:center}
 @media(max-width:720px){.rx-proof-in{grid-template-columns:1fr}}

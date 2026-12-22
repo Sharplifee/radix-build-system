@@ -34,6 +34,7 @@ def corpus(F):
         parts += [h.get('t') for h in p.get('headings') or []]
         parts += p.get('text') or []
     parts += F.get('hours_found') or []
+    parts += F.get('about_text') or []
     parts += F.get('emails') or []
     parts += F.get('nav') or []
     parts += [i.get('alt') for i in F.get('images') or []]

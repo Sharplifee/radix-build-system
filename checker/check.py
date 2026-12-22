@@ -209,8 +209,8 @@ class Facts:
 
 
 # ---------- the browser part ----------
-SCROLL_JS = """async () => { const h = document.documentElement.scrollHeight; for (let y = 0; y < h; y += 700) { scrollTo(0, y); await new Promise(r => setTimeout(r, 50)); }
-  scrollTo(0, 0); await Promise.race([Promise.all([...document.images].filter(i => !i.complete).map(i => new Promise(r => { i.onload = i.onerror = r; }))), new Promise(r => setTimeout(r, 4000))]);
+SCROLL_JS = """async () => { document.documentElement.style.scrollBehavior = 'auto'; document.querySelectorAll('img[loading=lazy]').forEach(i => { i.loading = 'eager'; }); const h = document.documentElement.scrollHeight; for (let y = 0; y < h; y += 700) { scrollTo(0, y); await new Promise(r => setTimeout(r, 50)); }
+  scrollTo(0, 0); await Promise.race([Promise.all([...document.images].filter(i => !i.complete).map(i => new Promise(r => { i.onload = i.onerror = r; }))), new Promise(r => setTimeout(r, 9000))]);
   await new Promise(r => setTimeout(r, 250)); }"""
 
 DIFF_JS = """async ([a, b]) => {
@@ -295,6 +295,9 @@ def browse(html, site_id, other_pc_jpg):
                     except Exception as e:
                         d['theme'].update(start=s0, error=str(e).splitlines()[0][:160])
                 h = min(d['layout']['docH'], MAX_SHOT_H)
+                # on a real phone the call button floats at the bottom of the screen; in one long picture it would land on top of the page
+                try: page.add_style_tag(content='.b5-callbar,.rx-callbar{display:none!important}')
+                except Exception: pass
                 try:
                     d['shot'] = page.screenshot(full_page=True, type='jpeg', quality=62, clip={'x': 0, 'y': 0, 'width': opts['viewport']['width'], 'height': h})
                 except Exception as e:

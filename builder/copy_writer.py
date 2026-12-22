@@ -14,6 +14,9 @@ Answer with JSON only, exactly this shape (numbers are line numbers from SOURCE 
  "highlights": [n, ...],   // short reasons to choose them, at most 4
  "reviews": [{"quote": n, "who": n or null}]}   // real customer testimonials only, at most 3
 Never pick navigation, prices-in-a-shop-grid, cookie text, legal text, addresses, phone numbers, emails or opening hours.
+The headline must be short: 12 words or fewer whenever any fitting line is that short. Never use a long paragraph as the headline.
+Start "about" with a line that makes sense on its own, never one that points back to something else ("While there, he...", "This also...").
+Prefer reviews of one to three sentences.
 Use null or [] when nothing fits. A line may be used only once."""
 
 VOICE = {'a': 'Pick the most direct headline.', 'b': 'If they have a second good headline or tagline, pick that one instead.'}
@@ -99,6 +102,18 @@ def clean(c, F, C):
 
 _JUNK = re.compile(r'(?i)^(home|menu|shop|cart|search|log ?in|sign ?in|skip to|close|quick links|country/region|regular price|sale price|sold out|usd|copyright|©|all rights|privacy|terms|powered by|cookie|subscribe|follow us)\b')
 
+def sentences(t):
+    """Split at sentence ends, but never after Dr. / Mr. / St. or an initial."""
+    return re.split(r'(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bSt\.)(?<!\bJr\.)(?<!\b[A-Z]\.)(?<=[.!?])\s+', t)
+
+def short_headline(t, n=80):
+    """Their own words, cut at a natural stop when the line is too long for a headline. Returns (headline, was_cut)."""
+    if len(t) <= n: return t, False
+    first = sentences(t)[0]
+    if len(first) <= n: return first, True
+    cut = max(first.rfind(x, 0, n) for x in (', ', '; ', ' \u2013 ', ' \u2014 ', ' - ', ': '))
+    return (first[:cut], True) if cut >= 18 else (first, first != t)
+
 def lines(F):
     """Every distinct thing the business published, as numbered lines: their own words only."""
     out, seen = [], set()
@@ -122,7 +137,7 @@ def lines(F):
             if len(parts) >= 2:
                 for x in parts: add(x)
             if len(t) > 220:
-                for sent in re.split(r'(?<=[.!?])\s+', t): add(sent)
+                for sent in sentences(t): add(sent)
     return out[:260]
 
 def _review_split(t):
@@ -142,6 +157,8 @@ def assemble(pick, L):
     c = {'headline': get(pick.get('headline')), 'subhead': get(pick.get('subhead')),
          'about': ' '.join(x for x in (get(n) for n in (pick.get('about') or [])[:4]) if x),
          'services': [], 'highlights': [x for x in (get(n) for n in (pick.get('highlights') or [])[:4]) if x], 'reviews': []}
+    full = c['headline']; c['headline'], was_cut = short_headline(full)
+    if was_cut and not c['subhead'] and len(full) <= 320: c['subhead'] = full
     for x in (pick.get('services') or [])[:8]:
         if isinstance(x, dict):
             nm = get(x.get('name'))
@@ -150,7 +167,7 @@ def assemble(pick, L):
         if isinstance(x, dict):
             q, who = _review_split(get(x.get('quote')))
             who = get(x.get('who')) or who
-            q = trim_quote(q, 2000) if q else None
+            q = trim_quote(q, 320) if q else None
             if q and len(who) <= 40: c['reviews'].append({'quote': q, 'who': who})
     return c
 
