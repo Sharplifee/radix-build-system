@@ -33,7 +33,7 @@ dated: 1 = modern and polished on mobile, 10 = clearly 2000s-2010s era or unusab
 verdict, from a typical customer's point of view:
 "redesign" = it looks old, cheap, amateur or broken on a phone: early-2010s styling, a shrunk desktop page, cramped tiny text, clashing colors, clip-art or low-res images, cut-off or overlapping layout, or a disabled, parked or under-construction page.
 "maybe" = it works and isn't embarrassing, but it's plain, generic or noticeably behind its competitors.
-"skip" = a professionally built, current-looking site (most sites built in the last 5 years on modern platforms belong here), even if the call or booking button is further down the page. Chat bubbles and cookie notices are normal and not a reason to mark it down.
+"skip" = a professionally built, current-looking site (most sites built in the last 5 years on modern platforms belong here), even if the call or booking button is further down the page. Chat bubbles, cookie notices, pop-ups and accessibility buttons are normal add-ons: ignore them completely, judge the page behind them, and never give one as the reason. A plain or text-heavy page that still looks current is "maybe", not "redesign".
 Rate "dated" honestly across the full range: a clean modern site is 1-3, plain but fine is 4-6, clearly old or broken is 7-10.
 Use "unseen" (dated 0) only when you cannot see the business's own site: a blank or single-color screen, a network or proxy error, a bot or security check, or a cookie or popup wall covering nearly everything.
 size: "large" only when the name or page clearly shows a national or regional chain, a franchise, a big company, a government office, a school or a church; "local" for an independent local business; otherwise "unsure".
@@ -52,24 +52,37 @@ class Judge:
         self.lanes = [{'m': m, 'k': k, 'id': i, 'next': 0.0} for m in MODELS for i, k in keys]
         self.lock = threading.Lock(); self.used = collections.Counter(); self.errs = collections.Counter()
 
-    def lane(self):
+    def lane(self, avoid=None):
         while True:
             with self.lock:
                 now = time.time()
-                if all(L['next'] == float('inf') for L in self.lanes): return None
-                for L in self.lanes:
+                lanes = [L for L in self.lanes if L['m'] != avoid]
+                if all(L['next'] == float('inf') for L in lanes): return None
+                for L in lanes:
                     if L['next'] <= now:
                         L['next'] = now + 60 / 14; return L
-                wait = min(L['next'] for L in self.lanes) - now
+                wait = min(L['next'] for L in lanes) - now
             time.sleep(max(.2, min(wait, 30)))
 
     def ask(self, lead, m, jpg):
+        """One judge; when it says redesign, a different model has to agree. If it does not, the site is only a 'maybe'."""
+        v = self.once(lead, m, jpg)
+        if not v or v.get('verdict') != 'redesign': return v
+        w = self.once(lead, m, jpg, avoid=v['by'])
+        if w is None: return None
+        if not w.get('verdict'): return w
+        v['second'] = {'v': w['verdict'], 'd': w.get('dated'), 'by': w['by']}
+        if w['verdict'] != 'redesign' or ((v.get('dated') or 0) + (w.get('dated') or 0)) / 2 < 6.5:
+            v['verdict'] = 'maybe'; v['reason'] = w.get('reason') or v.get('reason')
+        return v
+
+    def once(self, lead, m, jpg, avoid=None):
         meas = f"sideways scrolling: {'yes' if m['overflow'] else 'no'}; tap-to-call link near top: {'yes' if m['tel'] else 'not found'}"
         prompt = PROMPT.replace('MEASURED', meas).replace('BUSINESS', lead.get('niche') or 'local business').replace('NAME', lead['name'])
         body = json.dumps({'contents': [{'parts': [{'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(jpg).decode()}}, {'text': prompt}]}],
                            'generationConfig': {'temperature': 0, 'responseMimeType': 'application/json'}}).encode()
         for _ in range(14):
-            L = self.lane()
+            L = self.lane(avoid)
             if L is None: return None
             try:
                 r = urllib.request.urlopen(urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{L['m']}:generateContent", data=body, headers={'x-goog-api-key': L['k'], 'Content-Type': 'application/json'}), timeout=60)
@@ -197,14 +210,15 @@ async def main(a):
         if not v.get('verdict'): out['judge failed'] += 1; return
         out[v['verdict']] += 1
         if a.check:
-            agree.append((l['vision']['v'], v['verdict'], l['name'], v.get('size'), v.get('reason'))); return
+            agree.append((l['vision']['v'], v['verdict'], l['name'], v.get('size'), v.get('dated'), json.dumps(v.get('second')), v.get('reason'), l['id']))
+            await run(put_shot, 'gradecheck/' + hashlib.md5(l['id'].encode()).hexdigest()[:12] + '.jpg', jpg); return
         if v['verdict'] == 'unseen': return await unseen('page came up blank or covered')
         chain = (await run(chain_check, l)).get('is_chain')
         size = 'large' if chain else v.get('size'); out['size ' + str(size)] += 1
         path = 'mshots/' + hashlib.md5(l['id'].encode()).hexdigest()[:12] + '.jpg'
         await run(put_shot, path, jpg)
         s = score(l, m, v)
-        await run(save, l, {**s, 'screenshot_path': path, 'vision': {'v': v['verdict'], 'd': v.get('dated'), 'b': v.get('brand'), 'r': v.get('reason'), 'bn': v.get('brandnote'), 'size': size, 'flags': v.get('flags'), 'by': v['by'], 'at': at}})
+        await run(save, l, {**s, 'screenshot_path': path, 'vision': {'v': v['verdict'], 'd': v.get('dated'), 'b': v.get('brand'), 'r': v.get('reason'), 'bn': v.get('brandnote'), 'size': size, 'flags': v.get('flags'), 'second': v.get('second'), 'by': v['by'], 'at': at}})
 
     async with async_playwright() as pw:
         dev = dict(pw.devices['iPhone 13']); dev.pop('default_browser_type', None); dev['device_scale_factor'] = 1
