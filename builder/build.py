@@ -220,7 +220,7 @@ def upload(path, data, ctype):
     urllib.request.urlopen(req, timeout=60).read()
     return f'{U}/storage/v1/object/public/radix-sites/{path}'
 
-def gather_images(F, sid, do_upload, maxn=7):
+def gather_images(F, sid, do_upload, maxn=12):
     """Business's own photos only, copied under the site id so the page does not need the old site."""
     got = []; notes = []
     for prio, src, alt, kind in candidate_images(F):
@@ -237,10 +237,34 @@ def gather_images(F, sid, do_upload, maxn=7):
             url = upload(f'{sid}/img-{hsh}.webp', data, 'image/webp') if do_upload else src
             orig = next((i.get('src') for i in F.get('images') or [] if src == 'stored:' + str(i.get('stored'))), src) if src.startswith('stored:') else src
             if not do_upload and src.startswith('stored:'): url = orig
-            got.append({'url': url, 'w': w, 'h': h, 'alt': alt, 'hash': hsh, 'ahash': ah, 'src': orig, 'kind': kind})
+            got.append({'url': url, 'w': w, 'h': h, 'alt': alt, 'hash': hsh, 'ahash': ah, 'src': orig, 'kind': kind, 'data': data})
         except Exception as ex:
             notes.append(f'image failed {src[-40:]}: {str(ex)[:40]}')
     return got, notes
+
+def choose_photos(imgs, name, kind, keep=7):
+    """Someone looks at the photos before they go on the page: best one first, unsuitable ones left out."""
+    if len(imgs) < 2: return imgs[:keep], None
+    from PIL import Image, ImageDraw
+    try:
+        W = 240; rows = (len(imgs) + 3) // 4; sheet = Image.new('RGB', (4 * W, rows * W), 'white'); d = ImageDraw.Draw(sheet)
+        for n, i in enumerate(imgs):
+            im = Image.open(io.BytesIO(i['data'])).convert('RGB'); im.thumbnail((W - 8, W - 8)); x, y = (n % 4) * W + 4, (n // 4) * W + 4
+            sheet.paste(im, (x, y)); d.rectangle((x, y, x + 34, y + 24), fill='black'); d.text((x + 9, y + 6), str(n + 1), fill='white')
+        o = io.BytesIO(); sheet.save(o, 'JPEG', quality=85)
+        ok = lambda a: isinstance(a.get('leave_out'), list) and (a.get('best') is None or isinstance(a.get('best'), int))
+        a, info = copy_writer.rolodex.ask_json(
+            f'These numbered photos were posted by a small business: {name} ({kind}). They are candidates for its new website. '
+            'leave_out = the numbers of photos that do not belong on a professional site for this business: accidents or injuries, flyers, ads, memes, screenshots, words or stickers laid over the picture, '
+            'strips cut off another picture, blurry or dark photos, or subjects that have nothing to do with this business. Photos of its work, products, place, team or customers belong. '
+            'best = the number of the single best photo for the top of the page, or null. JSON shape: {"best": 3, "leave_out": [1, 5]}', [o.getvalue()], valid=ok)
+        out = {int(x) for x in a['leave_out'] if str(x).isdigit()}
+        good = [i for n, i in enumerate(imgs, 1) if n not in out]
+        b = a.get('best')
+        if b and 1 <= b <= len(imgs) and b not in out: good.sort(key=lambda i: i is not imgs[b - 1])
+        return good[:keep], {'model': info['model'], 'shown': len(imgs), 'left_out': len(imgs) - len(good), 'best': b}
+    except Exception as ex:
+        return imgs[:keep], {'error': str(ex)[:150]}
 
 def gather_logo(F, sid, do_upload):
     lead = F.get('lead') or {}
@@ -458,8 +482,8 @@ img{max-width:100%}
 .b5-name{min-width:0}
 body{overflow-wrap:break-word}
 @media (max-width:760px){
- .b5-gal{grid-template-columns:repeat(2,1fr)}
- body.rx{padding-bottom:76px}
+ .b5-gal{grid-template-columns:repeat(2,1fr)}.b5-gal figure:last-child:nth-child(odd){grid-column:1/-1}.b5-gal figure:last-child:nth-child(odd) img{aspect-ratio:16/9}
+ body.rx .rx-footer{padding-bottom:100px}
  .b5-name{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.15;font-size:clamp(15px,4.4vw,19px)}
  .rx-header .rx-btn{display:none}
  .b5-callbar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:50;justify-content:center;align-items:center;min-height:52px;border-radius:999px;background:var(--rx-accent);color:var(--rx-on-accent);font-weight:700;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.25)}
@@ -701,7 +725,7 @@ def main():
         st, css, standin = pick_style(lead.get('niche') or '', a.version, a.lead); detail['style'] = st.get('id'); detail['standin_style'] = standin
         C = FX.corpus(F)
         t1 = time.time(); c, info = copy_writer.write(F, a.version, C); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
-        t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
+        t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); imgs, detail['photo_pick'] = choose_photos(imgs, name, (F.get('business') or {}).get('type_read') or lead.get('niche') or ''); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
         detail['images'] = len(imgs); detail['logo'] = bool(logo); detail['image_seconds'] = round(time.time() - t1, 1)
         page = (render if standin else render_design)(F, st, css, c, imgs, logo, sid, logo_orig)
         probs = final_check(page, F, sid, C)

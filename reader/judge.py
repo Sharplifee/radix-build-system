@@ -141,6 +141,9 @@ def builder_ready(f, score):
     if not contact:
         return False, 'no way to contact the business'
     own = sum(len(x) for p in f.get('pages') or [] for x in (p.get('text') or []) + [h.get('t') or '' for h in p.get('headings') or []]) + sum(len(x) for x in f.get('about_text') or [])
+    said = ' '.join([f.get('description') or ''] + (f.get('about_text') or []))
+    if re.search(r'(?i)\b(?:not|no longer)\b[^.!?]{0,25}\b(?:taking|accepting)\b[^.!?]{0,15}\bnew (?:clients|customers|patients)|permanently closed|closed (?:our|my) doors|gone out of business', said):
+        return False, 'they say they are closed or not taking new customers'
     if own < 300:
         return False, f'only {own} characters of their own words could be found online, not enough to build from'
     if score < 40:

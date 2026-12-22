@@ -83,7 +83,7 @@ def trim_quote(q, n=320):
     if len(q) > n:
         cut = max(q.rfind(x, 0, n) for x in '.!?')
         if cut < 80: return None
-        q = q[:cut + 1] + ' \u2026'
+        q = q[:cut + 1]
     elif not re.search(r'[.!?\u2026)]$', q):
         return None
     return q
@@ -114,11 +114,22 @@ def short_headline(t, n=80):
     cut = max(first.rfind(x, 0, n) for x in (', ', '; ', ' \u2013 ', ' \u2014 ', ' - ', ': '))
     return (first[:cut], True) if cut >= 18 else (first, first != t)
 
+_EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3]+')
+def no_emoji(t):
+    """Their words stay as they are; only the decoration pictures between them go."""
+    return re.sub(r'\s+([.,!?])', r'\1', re.sub(r'\s+', ' ', _EMOJI.sub(' ', t or ''))).strip()
+
+# Facebook's own counters, not the business's words
+_FB = re.compile(r'(?i)\b[\d,.]+[KM]?\s+(?:followers?|following|likes?|talking about this|were here|check-?ins?)\b\s*[\u00b7\u2022|.,]?\s*')
+
 def lines(F):
     """Every distinct thing the business published, as numbered lines: their own words only."""
     out, seen = [], set()
     def add(t):
         t = re.sub(r'\s+', ' ', str(t or '')).strip()
+        if _FB.search(t):
+            t = _FB.sub('', t).strip(' .\u00b7')
+            if t.endswith('\u2026') or t.endswith('...') or len(t) < 25: return
         k = norm(t)
         if len(t) < 3 or k in seen or _JUNK.match(t) or len(t) > 700: return
         seen.add(k); out.append(t)
@@ -162,7 +173,11 @@ def assemble(pick, L):
     for x in (pick.get('services') or [])[:8]:
         if isinstance(x, dict):
             nm = get(x.get('name'))
-            if nm and len(nm) <= 80: c['services'].append({'name': nm, 'desc': get(x.get('desc'))})
+            if nm and len(nm) <= 80 and not nm.rstrip().endswith('?'): c['services'].append({'name': nm, 'desc': get(x.get('desc'))})
+    if len(c['services']) < 2: c['services'] = []
+    for k in ('headline', 'subhead', 'about'): c[k] = no_emoji(c[k])
+    c['highlights'] = [x for x in map(no_emoji, c['highlights']) if x]
+    c['services'] = [{'name': no_emoji(x['name']), 'desc': no_emoji(x['desc'])} for x in c['services'] if no_emoji(x['name'])]
     for x in (pick.get('reviews') or [])[:3]:
         if isinstance(x, dict):
             q, who = _review_split(get(x.get('quote')))
