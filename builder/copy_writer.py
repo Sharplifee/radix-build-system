@@ -223,6 +223,18 @@ def rule_pick(F, L):
     reviews = [{'quote': i} for i, t in enumerate(L) if re.search(r'["\u201c].{40,}["\u201d]\s*$', t)][:3]
     return {'headline': head, 'subhead': desc, 'about': about, 'services': [], 'highlights': [], 'reviews': reviews}
 
+def whole_reviews(c, F):
+    """Reviews stay whole (Connor, Dec 20): a sentence picked out of a longer review becomes the full review again."""
+    T = [re.sub(r'\s+', ' ', str(t or '')).strip() for p in F.get('pages') or [] for t in p.get('text') or []]
+    out, seen = [], set()
+    for r in c['reviews']:
+        full = max((t for t in T if r['quote'] in t and len(t) <= 2000), key=len, default=None)
+        q = _review_split(full)[0].strip().strip('"\u201c\u201d').strip() if full and len(full) > len(r['quote']) + 3 else r['quote']
+        if norm(q) in seen: continue
+        seen.add(norm(q)); out.append({**r, 'quote': q})
+    c['reviews'] = out
+    return c
+
 def write(F, version, C, log=print):
     L = lines(F)
     if not L: raise RuntimeError('the business published no words to place')
@@ -232,9 +244,10 @@ def write(F, version, C, log=print):
     good = lambda d: bool(assemble(d, L)['headline'])
     try:
         d, info = rolodex.ask_json(msgs[0]['content'] + '\n\n' + msgs[1]['content'], valid=good)
-        return assemble(d, L), {'model': info['model'], 'account': info['account'], 'mode': 'verbatim', 'seconds': info['seconds'], 'tried': info['tried']}
+        return whole_reviews(assemble(d, L), F), {'model': info['model'], 'account': info['account'], 'mode': 'verbatim', 'seconds': info['seconds'], 'tried': info['tried']}
     except Exception as e:
         tried = [str(e)[:300]]
     c = assemble(rule_pick(F, L), L)
     if not c['headline']: c['headline'] = L[0]
+    c = whole_reviews(c, F)
     return c, {'model': 'rules', 'mode': 'verbatim', 'seconds': 0, 'tried': tried}
