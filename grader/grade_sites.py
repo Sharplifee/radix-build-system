@@ -189,7 +189,7 @@ async def look(br, dev, url):
 
 async def main(a):
     rows = []
-    cols = 'id,name,niche,website,rating,reviews,tier,score,vision,source'
+    cols = 'id,name,niche,website,rating,reviews,tier,score,vision,source,signals'
     filt = 'site_kind=eq.ok&website=not.is.null&' + ('vision->>v=in.(redesign,maybe,skip)' if a.check else 'or=(vision.is.null,vision->>v.is.null)')
     for off in range(0, 50000, 1000):
         r = api(f'/rest/v1/lead_engine_leads?select={cols}&{filt}&order=id&limit=1000&offset={off}') or []
@@ -198,6 +198,8 @@ async def main(a):
     if a.check:
         rows.sort(key=lambda r: hashlib.md5(r['id'].encode()).hexdigest()); rows = rows[:a.check]
     else:
+        listed = lambda r: bool(r.get('signals'))   # an ungraded site with findings on it was already in the app before grading
+        rows = [r for r in rows if a.scope == 'all' or listed(r) == (a.scope == 'app')]
         rows = [r for r in rows if int(hashlib.md5(r['id'].encode()).hexdigest(), 16) % a.of == a.shard and (r.get('vision') or {}).get('tries', 0) < 3][:a.max]
     ids = KEY_IDS if a.check or a.of == 1 else KEY_IDS[a.shard::a.of]
     kv = {r['id']: r['value'] for r in api(f"/rest/v1/credentials_registry?select=id,value&is_active=eq.true&id=in.({','.join(map(str, ids))})")}
@@ -259,6 +261,6 @@ async def main(a):
         except Exception as e: print('log failed', e)
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--shard', type=int, default=0); ap.add_argument('--of', type=int, default=1); ap.add_argument('--max', type=int, default=900)
+ap.add_argument('--shard', type=int, default=0); ap.add_argument('--of', type=int, default=1); ap.add_argument('--max', type=int, default=10); ap.add_argument('--scope', default='new', choices=['new', 'app', 'all'])
 ap.add_argument('--minutes', type=int, default=150); ap.add_argument('--check', type=int, default=0)
 asyncio.run(main(ap.parse_args()))
