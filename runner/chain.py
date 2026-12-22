@@ -145,12 +145,13 @@ def chain(J, times):
         except Exception as e: log(lead_id, 'not_a_lead', False, {'error': str(e)[:160]}, job_id)
     if ff.get('builder_ready') is False and not (ff.get('skip') or {}).get('skip'): raise Final('Not enough to build from: ' + str(ff.get('not_ready_reason') or 'nothing usable was found online'))
 
-    # The look comes only from the designs Connor has picked for this kind of business. None picked: stop here and say which.
+    # The look comes only from the designs Connor has picked. Decide once for this business which of them suit it.
     from design import references as REFS
-    btype = ((ff.get('business') or {}).get('type_read') or L.get('niche') or '').strip()
-    try: refs = REFS.picks_for(btype)
-    except REFS.NoPicks as e: log(lead_id, 'references', False, {'type': btype, 'error': str(e)}, job_id); raise Final(str(e)[0].upper() + str(e)[1:])
-    log(lead_id, 'references', True, {'type': btype, 'picks': [{'id': r['id'], 'url': r['url'], 'for': r['search_label']} for r in refs]}, job_id)
+    F = {**ff, 'lead': {**L, **{k: v for k, v in (ff.get('lead') or {}).items() if v}}}; t = time.time()
+    try: design = REFS.plan(F)
+    except REFS.NoPicks as e: log(lead_id, 'references', False, {'error': str(e)}, job_id); raise Final(str(e)[0].upper() + str(e)[1:])
+    times['design'] = round(time.time() - t, 1)
+    log(lead_id, 'references', True, {'chosen': design}, job_id)
 
     # 2-3. Build a and b; check each; one rebuild with the problems passed along on a fail.
     bpath, b_stand = builder(); cpath, c_stand = checker()
@@ -160,7 +161,7 @@ def chain(J, times):
         sid = site_id(L, v); f = os.path.join(work, sid + '.html'); problems = []
         for attempt in (1, 2, 3):   # third try: a different style
             set_job(job_id, status='building'); t = time.time()
-            env = {'RX_SITE_ID': sid}
+            env = {'RX_SITE_ID': sid, 'RX_PLAN': json.dumps(design)}
             if problems: env['RX_PROBLEMS'] = json.dumps(problems)
             if attempt == 3:
                 if str(problems[0] if problems else '').startswith('builder failed'): break

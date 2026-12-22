@@ -1,5 +1,5 @@
 name: References
-# Studies any newly picked design and reports which kinds of business have picks. Builds nothing.
+# Studies any newly picked design and shows which picks it would choose for businesses already read. Builds nothing.
 on: { workflow_dispatch: {} }
 env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}' }
 jobs:
@@ -8,8 +8,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: pip install -q pillow && npm i -g -s @anthropic-ai/claude-code
+      - run: pip install -q -r builder/requirements.txt pillow && npm i -g -s @anthropic-ai/claude-code
       - run: python3 design/references.py --study
       - run: python3 design/tests/test_references.py
       - if: always()
-        run: python3 design/references.py --coverage
+        run: python3 design/references.py --decide

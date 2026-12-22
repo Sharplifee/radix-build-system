@@ -392,8 +392,8 @@ def main():
         sid = site_id(lead.get('name') or F.get('site_name'), a.lead, a.version); detail['site_id'] = sid
         _tr = ((F.get('business') or {}).get('type_read') or '').strip()
         if _tr: lead['niche'] = _tr
-        st, ref = REFS.choose(lead.get('niche') or '', a.version, a.lead, bool(os.environ.get('RX_OTHER_STYLE')))   # Connor's picks, read live
-        detail['style'] = st['id']; detail['reference'] = {'id': ref['id'], 'url': ref['url'], 'for': ref['search_label']}
+        st, ref, why = REFS.choose(F, a.version, bool(os.environ.get('RX_OTHER_STYLE')), json.loads(os.environ.get('RX_PLAN') or 'null'))   # Connor's picks, read live
+        detail['style'] = st['id']; detail['reference'] = {'id': ref['id'], 'url': ref['url'], 'found_under': ref['search_label'], 'fit': why['fit'], 'why': why['why'], 'adapt': why['adapt']}
         C = FX.corpus(F)
         t1 = time.time(); c, info = copy_writer.write(F, a.version, C); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
         t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); imgs, detail['photo_pick'] = choose_photos(imgs, name, (F.get('business') or {}).get('type_read') or lead.get('niche') or ''); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
