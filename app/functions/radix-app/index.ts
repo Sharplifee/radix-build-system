@@ -90,7 +90,7 @@ function social(rec: any) {
 // ---- leads (Dec 21 2026): the app loads the live lead list instead of relying only on the copy built into the page ----
 // A business is listed when it is a real target: no website, a dead/down/starter site, social only, or a working site
 // that was graded and has problems. Left out: not on Google Maps at all (can't confirm it is open), dormant, California.
-let LEADS_CACHE: { at: number; rows: any[] } | null = null;
+let LEADS_CACHE: { at: number; rows: any[]; drop: string[] } | null = null;
 const arr = (v: any) => (Array.isArray(v) ? v : []);
 function appLead(r: any) {
   const pr = r.profile || {}, so = r.social || {}, sig = arr(r.signals);
@@ -103,6 +103,7 @@ function appLead(r: any) {
     why: sig.map((x: any) => (Array.isArray(x) ? x[0] : x)).filter(Boolean).join("; ") || undefined,
     choke: arr(r.choke_points).join("; ") || undefined, press: arr(r.pressure).join("; ") || undefined,
     ab: typeof pr.about === "string" ? pr.about.slice(0, 220) : undefined, upd: r.updated_at, inpipe: false, live: 1 };
+  if (r.site_kind === "ok" && r.vision?.v) o.vd = r.vision.v; // redesign = dated, maybe = plain
   if (Object.keys(lk).length) o.lk = lk;
   if (emails.length) { o.email = emails[0]; o.emails = emails.slice(0, 5); }
   for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
@@ -115,19 +116,28 @@ function isTarget(r: any) {
   if (isCalifornia(r.address)) return false;
   if (r.profile?.chain || r.profile?.skip || r.profile?.closed) return false;
   if (["none", "dead", "social", "down", "starter"].includes(r.site_kind)) return true;
-  return r.site_kind === "ok" && arr(r.signals).length > 0;
+  if (r.site_kind !== "ok") return false;
+  if (isModern(r)) return false;
+  const v = r.vision?.v;
+  if (v === "redesign" || v === "maybe") return true;
+  // not graded, or the grader could not see it: only when something is plainly wrong with the site
+  return arr(r.signals).some((x: any) => HARD.test(Array.isArray(x) ? x[0] : x));
 }
+const HARD = /Website broken|Site disabled|Parked|Not built for phones|Old site builder|Not secure|Stale|Social page only|Booking page only|free web address/i;
+// Graded as current-looking, or clearly a chain / big company / government: never a lead (Dec 21 2026).
+const isModern = (r: any) => r.site_kind === "ok" && (r.vision?.v === "skip" || r.vision?.size === "large");
 async function allLeads() {
-  if (LEADS_CACHE && Date.now() - LEADS_CACHE.at < 10 * 60_000) return LEADS_CACHE.rows;
-  const out: any[] = [];
+  if (LEADS_CACHE && Date.now() - LEADS_CACHE.at < 10 * 60_000) return LEADS_CACHE;
+  const out: any[] = [], drop: string[] = [];
   for (let off = 0; off < 50_000; off += 1000) {
-    const r = await db(`lead_engine_leads?select=id,name,niche,city,address,phone,website,rating,reviews,tier,score,site_kind,presence,alive,angle,signals,choke_points,pressure,social,profile,updated_at&order=id&limit=1000&offset=${off}`);
+    const r = await db(`lead_engine_leads?select=id,name,niche,city,address,phone,website,rating,reviews,tier,score,site_kind,presence,alive,angle,signals,choke_points,pressure,social,profile,vision,updated_at&order=id&limit=1000&offset=${off}`);
     if (!r.ok) throw new Error("lead list read failed " + r.status);
     out.push(...r.body.filter(isTarget).map(appLead));
+    drop.push(...r.body.filter(isModern).map((x: any) => x.id));
     if (r.body.length < 1000) break;
   }
-  LEADS_CACHE = { at: Date.now(), rows: out };
-  return out;
+  LEADS_CACHE = { at: Date.now(), rows: out, drop };
+  return LEADS_CACHE;
 }
 async function gz(req: Request, obj: unknown) {
   const body = JSON.stringify(obj);
@@ -235,9 +245,9 @@ Deno.serve(async (req) => {
         return J({ ok: true, job });
       }
       case "leads": {
-        const rows = await allLeads();
+        const { rows, drop } = await allLeads();
         await event("app.leads", null, { device, sent: rows.length, ms: Date.now() - t0 });
-        return await gz(req, { ok: true, leads: rows, server_now: new Date().toISOString() });
+        return await gz(req, { ok: true, leads: rows, drop, server_now: new Date().toISOString() });
       }
       case "builds": {
         let jobs: any[] = [];
