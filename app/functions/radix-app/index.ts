@@ -291,6 +291,12 @@ Deno.serve(async (req) => {
             }
           }
         }
+        // One true, specific sentence about this business (from the reader's brief) for the message that goes with its site (Dec 22 2026).
+        const done = (Object.values(latest) as any[]).filter((j) => j.status === "published").map((j) => j.lead_id);
+        for (let i = 0; i < done.length; i += 150) {
+          const n = await db(`radix_fact_sheets?select=lead_id,note:facts->brief->>note&lead_id=${inList(done.slice(i, i + 150))}`);
+          if (n.ok) for (const x of n.body) if (x.note && latest[x.lead_id]) latest[x.lead_id].note = String(x.note).slice(0, 400);
+        }
         let names: Record<string, string> = {};
         if (a.recent && Object.keys(latest).length) {
           const n = await db(`lead_engine_leads?select=id,name&id=${inList(Object.keys(latest))}`);
