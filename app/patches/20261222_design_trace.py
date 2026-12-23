@@ -8,6 +8,7 @@ def rep(a,b):
     global h
     assert h.count(a)==1,(h.count(a),a[:80]); h=h.replace(a,b)
 rep("<b>Their site now</b><span>${esc(hostOf(old))}</span></a>`:''}</div></div>`}","<b>Their site now</b><span>${esc(hostOf(old))}</span></a>`:''}</div><button class=\"btn out rxtb\" data-rxtrace=\"${id}\">Where this design came from</button></div>`}")
+rep("['B',d.vB,b.b_pc]].map(([v,x,shot])","['B',d.vB,b.b_pc]].filter(x=>x[1]).map(([v,x,shot])")
 JS=r"""
 /*rxtrace*/
 const RXT={id:null,v:0,data:null};
