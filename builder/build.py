@@ -437,7 +437,14 @@ def main():
         detail['sections'] = re.findall(r'data-sec="([^"]+)"', page)
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         open(a.out, 'w', encoding='utf-8').write(page)
-        json.dump({'headline': c['headline'], 'subhead': c['subhead']}, open(state, 'w'))
+        from design import trace as TR
+        b = F['brief']; acts = [x['do'] for x in actions(F, *fmt_phone(lead.get('phone') or next(iter(F.get('phones') or []), '')), b.get('email'), google_listing(F))[:2]]
+        own = [{'title': 'Words', 'now': f"All of it is the business's own writing, picked from {info['lines']} lines it published. The headline is from: {info.get('headline_from') or 'their page'}"},
+               {'title': 'Photos', 'now': f"{len(imgs)} of the {(detail['photo_pick'] or {}).get('shown') or 0} photos the business published. {(detail['photo_pick'] or {}).get('why') or ''}".strip()},
+               {'title': 'Main button', 'now': f"{', then '.join(acts)}. {b.get('customers') or ''}"}, {'title': 'Section names', 'now': ', '.join(b['names'].values())}, {'title': 'The feel it aimed for', 'now': b.get('feel') or ''}]
+        refs_ = {**why['_refs'], str(ref['id']): ref}
+        tr = TR.build(ref, why['_base'], why, st, refs_, {i: REFS.locate(r, why['_recs'].get(i) or why['_base']) for i, r in refs_.items()}, {'own': own, 'recs': why['_recs']})
+        json.dump({'headline': c['headline'], 'subhead': c['subhead'], 'trace': tr}, open(state, 'w'))
         detail['seconds'] = round(time.time() - t0, 1); detail['bytes'] = len(page)
         if not a.no_log: log(a.lead, True, detail)
         print(f"built {sid} -> {a.out} ({len(page)//1024} KB, style {st.get('id')}, {len(imgs)} images, {detail['seconds']}s, copy by {info['model']})")

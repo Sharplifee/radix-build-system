@@ -215,4 +215,4 @@ def write(F, version, C, other=None, problems=None, photos=0):
                                      '\n\nRead that page as a customer and then as the owner. Fix what is weak, repeated, out of order, out of date, cut off, mislabeled or missing, and give the complete final choices in the same JSON shape (unchanged where it is already right).', valid=good, timeout=200, best=True)
         info['read_back_by'] = second['model']
     except Exception as ex: info['tried'].append('read-back: ' + str(ex)[:80])
-    return whole_reviews(assemble(d, L, offers), F), {'model': info['model'], 'account': info['account'], 'mode': 'verbatim', 'seconds': info['seconds'], 'tried': info['tried'], 'lines': len(L), 'missing': str(d.get('missing') or '')[:300]}
+    return whole_reviews(assemble(d, L, offers), F), {'model': info['model'], 'account': info['account'], 'mode': 'verbatim', 'seconds': info['seconds'], 'tried': info['tried'], 'lines': len(L), 'headline_from': next((w for t, w in zip(L, where) if assemble(d, L, offers)['headline'] and norm(assemble(d, L, offers)['headline']) in norm(t)), None), 'missing': str(d.get('missing') or '')[:300]}

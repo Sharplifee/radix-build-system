@@ -186,14 +186,14 @@ def chain(J, times):
             if ok:
                 # Good enough to publish. If the inspector still sees something worth improving, one more try; the better page is kept.
                 if kept and (verdict.get('score') or 0) < kept[2]: break
-                keep = f + f'.{attempt}'; shutil.copy(f, keep); kept = (sid, keep, verdict.get('score') or 0)
+                keep = f + f'.{attempt}'; shutil.copy(f, keep); shutil.copy(f + '.json', keep + '.json'); kept = (sid, keep, verdict.get('score') or 0)
                 if verdict.get('improve') and attempt == 1: problems = verdict['improve']; continue
                 break
             if kept: break
             problems = verdict.get('problems') or ['checker failed with no reason']
         if kept:
             passed[v] = kept
-            if v == 'a': first = f + '.json'
+            if v == 'a': first = kept[1] + '.json'
         if v not in passed: problems_by_v[v] = problems
 
     # 4. Publish what passed; record links on the job and the lead's pipeline row.
@@ -206,7 +206,13 @@ def chain(J, times):
         times[f'publish_{v}'] = sec
         url = 'https://radix-sites.vercel.app/' + sid
         log(lead_id, f'publish_{v}', rc == 0, {'seconds': sec, 'url': url, 'out': last_line(out or err)}, job_id)
-        if rc == 0: published[v] = {'site_id': sid, 'url': url, 'score': score}
+        if rc == 0:
+            published[v] = {'site_id': sid, 'url': url, 'score': score}
+            try:      # the report behind this redesign: where every part of it came from
+                tr = json.load(open(f + '.json'))['trace']
+                api('/rest/v1/radix_design_traces?on_conflict=site_id', 'POST', {'site_id': sid, 'lead_id': lead_id, 'version': v, 'ref_ids': sorted({x['from']['id'] for x in tr['layers']}), 'trace': tr, 'built_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}, 'resolution=merge-duplicates,return=minimal')
+                log(lead_id, f'trace_{v}', True, {'layers': len(tr['layers']), 'reference': tr['reference']['name']}, job_id)
+            except Exception as e: log(lead_id, f'trace_{v}', False, {'error': str(e)[:300]}, job_id)
         else: problems_by_v[v] = [f'publish failed: {last_line(err or out)}']
     if published:
         pipe = {'new_site_url': (published.get('a') or published.get('b'))['url'], 'built_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}

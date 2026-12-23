@@ -90,6 +90,42 @@ def study(ref):
     return rec
 
 
+LOCATE = '''These pictures are one website: {parts}. A studio studied it and recorded how each part of it is built:
+{rec}
+For each part, say where on the website you can best SEE it, so a person can be shown the exact spot. JSON shape: {{"top": {{"pic": 1, "from": 0, "to": 45, "what": "a few plain words about what is seen there"}}, ...}} with one entry for each of: {keys}.
+"pic" is the picture number, "from" and "to" are how far down that picture it starts and ends, in percent. If a part was not truly on the page and had to be guessed, use null for it.'''
+
+
+def locate(ref, rec):
+    """Where on the reference each layer can be seen: {layer: {'top','bottom' (0-1 of the full screenshot), 'what'}}. Remembered next to the study."""
+    from design import trace as TR
+    shot = ref.get('full_screenshot') or ref.get('screenshot'); q = f"radix_reference_studies?ref_id=eq.{int(ref['id'])}&v=eq.{STUDY_V}&shot=eq.{urllib.parse.quote(shot, safe='')}"
+    got = _db(q + '&select=seen')
+    if got and got[0].get('seen'): return got[0]['seen']
+    from PIL import Image
+    from rolodex import ai
+    Image.MAX_IMAGE_PIXELS = None
+    full = Image.open(io.BytesIO(urllib.request.urlopen(urllib.request.Request(shot, headers={'User-Agent': 'radix-builder/1.0'}), timeout=60).read())).convert('RGB')
+    step = round(full.width * 1.3); cuts = [(y, min(full.height, y + step)) for y in range(0, min(full.height, step * 7), step) if min(full.height, y + step) - y > full.width * .2]; pics = []
+    for a, b in cuts:
+        im = full.crop((0, a, full.width, b)); im = im.resize((800, round(im.height * 800 / im.width))); o = io.BytesIO(); im.save(o, 'JPEG', quality=80); pics.append(o.getvalue())
+    good = lambda e: e is None or (isinstance(e, dict) and e.get('pic') in range(1, len(cuts) + 1) and 0 <= float(e['from']) < float(e['to']) <= 100)
+    a, _ = ai.ask_json(LOCATE.format(parts=f'picture 1 is the top, each next one carries on below it, {len(cuts)} in all', rec='\n'.join(f'{k}: {t}: {TR.say(k, rec)}' for k, (t, _) in TR.LAYERS.items()), keys=', '.join(TR.LAYERS)),
+                       pics, valid=lambda d: all(k in d and good(d[k]) for k in TR.LAYERS), timeout=200)
+    out = {}
+    for k in TR.LAYERS:
+        e = a[k]
+        if e: y0, y1 = cuts[e['pic'] - 1]; f = lambda p: round((y0 + (y1 - y0) * float(p) / 100) / full.height, 4); out[k] = {'top': f(e['from']), 'bottom': f(e['to']), 'what': str(e.get('what') or '')[:160]}
+    _db(q, 'PATCH', {'seen': out}, 'return=minimal'); return out
+
+
+def notes():
+    """What he has said about parts of his picks: {ref id: {layer: 'avoid' | 'love'}}. Read fresh every time."""
+    out = {}
+    for n in _db('radix_reference_notes?select=ref_id,layer,verdict') or []: out.setdefault(str(n['ref_id']), {})[n['layer']] = n['verdict']
+    return out
+
+
 # ---------- which picked designs suit THIS business ----------
 MIN_FIT = 6      # out of 10. Under this a design would look wrong on the business
 ADAPT = ('hero', 'hero_text', 'headline_case', 'services', 'about', 'gallery', 'quotes', 'spacing', 'photo_treatment')
@@ -107,7 +143,8 @@ Then choose up to three, best first, that suit it. The first two are the two ver
 For each one say how to adapt it to this business. Change what this business's photos, words, customers or mood call for, and keep what already works. Leave "adapt" empty when the design already fits. Allowed changes and values:
 {adapt}
 Also for each: "opens": "light" or "dark", whichever suits this business best, and "order": the best order for this business of "services","about","gallery","proof".
-JSON shape: {{"fit": {{"724": 4}}, "chosen": [{{"id": 724, "why": "one plain sentence about this business", "opens": "light", "order": ["services","about","gallery","proof"], "adapt": {{"photo_treatment": "natural"}}}}]}}'''
+JSON shape: {{"fit": {{"724": 4}}, "chosen": [{{"id": 724, "why": "one plain sentence about this business", "opens": "light", "order": ["services","about","gallery","proof"], "adapt": {{"photo_treatment": "natural"}}, "adapt_why": {{"photo_treatment": "their cakes need their real colors", "order": "few words, strong work"}}, "borrow": {{}}}}]}}
+"adapt_why" gives one short reason for every change in "adapt", and for the order when it differs from the design.{blocked}'''
 
 
 def _sheet(pics, w=420, h=300, cols=4):
@@ -150,6 +187,8 @@ def plan(F):
     if not refs: raise NoPicks('no designs are picked right now. Pick some in the Radix reference library first')
     recs = {str(r['id']): study(r) for r in refs}
     def load(u): return Image.open(io.BytesIO(urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'radix-builder/1.0'}), timeout=40).read())).convert('RGB')
+    from design import trace as TR
+    said = {k: v for k, v in notes().items() if k in recs}; avoid = {k: {l for l, w in v.items() if w == 'avoid'} for k, v in said.items()}
     biz, photos = _describe(F); order = refs[:]
     random.Random(biz).shuffle(order)          # no design gets an edge from always being listed first
     pics = [_sheet([(r['id'], load(r.get('screenshot') or r['full_screenshot'])) for r in order])]
@@ -165,16 +204,20 @@ def plan(F):
     lines = []
     for r in order:
         c = recs[str(r['id'])]
-        lines.append(f"{r['id']}: found under \"{r['search_label']}\". {c.get('feel')} {str(r.get('description') or '')[:260]} | opens {'dark' if SE.dark(c['colors']['bg']) else 'light'}, top: {c['hero']}, headline: {c['headline_font']} {c['headline_case']}, photos: {c['photo_treatment']}, accent {c['colors']['accent']}")
+        lines.append(f"{r['id']}: found under \"{r['search_label']}\". {c.get('feel')} {str(r.get('description') or '')[:260]} | opens {'dark' if SE.dark(c['colors']['bg']) else 'light'}, top: {c['hero']}, headline: {c['headline_font']} {c['headline_case']}, photos: {c['photo_treatment']}, accent {c['colors']['accent']}"
+                     + ''.join(f" | the studio owner {'LOVES' if w == 'love' else 'BLOCKED'} its {TR.LAYERS[l][0].lower()} ({TR.say(l, c)[:90]})" for l, w in (said.get(str(r['id'])) or {}).items() if l in TR.LAYERS))
     allowed = '\n'.join(f'"{k}": ' + ' | '.join(v for v, _ in SE.FIELDS[k]) for k in ADAPT); ids = set(recs)
+    def kept_out(x):      # a blocked part has to come from another picked design where it is not blocked
+        b = x.get('borrow') or {}; mine_ = avoid.get(str(x.get('id')), set()) & set(TR.LAYERS)
+        return isinstance(b, dict) and set(b) == mine_ and all(str(v) in ids and str(v) != str(x['id']) and k not in avoid.get(str(v), set()) for k, v in b.items())
     def ok(d):
         ch = d.get('chosen')
         return isinstance(ch, list) and isinstance(d.get('fit'), dict) and set(map(str, d['fit'])) >= ids and len(ch) <= 3 and len({(str(x.get('id')), json.dumps(x.get('adapt') or {}, sort_keys=True)) for x in ch}) == len(ch) and all(
             str(x.get('id')) in ids and x.get('opens') in ('light', 'dark') and sorted(x.get('order') or []) == sorted(SE.BLOCKS) and
-            all(k in ADAPT and v in {o for o, _ in SE.FIELDS[k]} for k, v in (x.get('adapt') or {}).items()) for x in ch)
-    a, info = ai.ask_json(PLAN.format(biz=biz, refs='\n'.join(lines), adapt=allowed, more='; picture 2 shows photos this business already has' if mine else ''), pics, valid=ok, timeout=200, best=True)
+            all(k in ADAPT and v in {o for o, _ in SE.FIELDS[k]} for k, v in (x.get('adapt') or {}).items()) and kept_out(x) for x in ch)
+    a, info = ai.ask_json(PLAN.format(blocked=('\nThe studio owner has blocked parts of some designs. If you choose one of those, "borrow" must name, for each blocked part, the id of another design above to take that part from instead, by what goes well together: {"photos": 734}. Part names: ' + ', '.join(f'{k} = {t}' for k, (t, _) in TR.LAYERS.items()) + '. Leave "borrow" empty for the others.') if any(avoid.values()) else ' Leave "borrow" empty.', biz=biz, refs='\n'.join(lines), adapt=allowed, more='; picture 2 shows photos this business already has' if mine else ''), pics, valid=ok, timeout=200, best=True)
     fit = {k: float(v) for k, v in ((str(k), v) for k, v in a['fit'].items()) if k in ids}
-    got = [{'id': str(x['id']), 'fit': fit[str(x['id'])], 'why': str(x.get('why') or '')[:300], 'opens': x['opens'], 'order': x['order'], 'adapt': x.get('adapt') or {}} for x in a['chosen'] if fit[str(x['id'])] >= MIN_FIT]
+    got = [{'id': str(x['id']), 'fit': fit[str(x['id'])], 'why': str(x.get('why') or '')[:300], 'opens': x['opens'], 'order': x['order'], 'adapt': x.get('adapt') or {}, 'adapt_why': x.get('adapt_why') if isinstance(x.get('adapt_why'), dict) else {}, 'borrow': {k: str(v) for k, v in (x.get('borrow') or {}).items()}} for x in a['chosen'] if fit[str(x['id'])] >= MIN_FIT]
     if not got:
         L = F.get('lead') or {}
         raise NoPicks(f"none of the {len(refs)} picked designs suits {L.get('name') or 'this business'} ({(F.get('business') or {}).get('type_read') or L.get('niche') or 'type not known'}). It needs a design pick closer to it")
@@ -203,27 +246,31 @@ def refit(F, rec, x, problems):
     now = {k: (x.get('adapt') or {}).get(k, rec[k]) for k in ADAPT}
     a, _ = ai.ask_json(REFIT.format(biz=_describe(F)[0][:3000], probs='\n'.join('- ' + str(p)[:300] for p in problems[:10]), now=json.dumps(now), allowed='\n'.join(f'"{k}": ' + ' | '.join(v for v, _ in SE.FIELDS[k]) for k in ADAPT)),
                        valid=lambda d: isinstance(d.get('adapt'), dict) and all(k in ADAPT and v in {o for o, _ in SE.FIELDS[k]} for k, v in d['adapt'].items()))
-    return {**x, 'adapt': {**(x.get('adapt') or {}), **a['adapt']}, 'why': x['why'] + (f" (changed after a turned-down try: {str(a.get('why') or '')[:120]})" if a['adapt'] else '')}
+    return {**x, 'adapt': {**(x.get('adapt') or {}), **a['adapt']}, 'adapt_why': {**(x.get('adapt_why') or {}), **{k: 'changed after the first try was turned down: ' + str(a.get('why') or '')[:140] for k in a['adapt']}}, 'why': x['why'] + (f" (changed after a turned-down try: {str(a.get('why') or '')[:120]})" if a['adapt'] else '')}
 
 
 def choose(F, version, other=False, ready=None, problems=None):
     """The style for version a or b, from a plan already made for this lead (ready) or a new one. problems: why the last try was turned down."""
     refs = {str(r['id']): r for r in live()}
-    p = ready if ready and all(x['id'] in refs for x in ready) else plan(F)        # a design turned off since: decide again
+    said = notes(); off = lambda i, l: (said.get(str(i)) or {}).get(l) == 'avoid'
+    fine = lambda x: x['id'] in refs and all(l in (x.get('borrow') or {}) for l, w in (said.get(x['id']) or {}).items() if w == 'avoid') and all(b in refs and not off(b, l) for l, b in (x.get('borrow') or {}).items())
+    p = ready if ready and all(fine(x) for x in ready) else plan(F)        # a design or a part of one turned off since: decide again
     n = 2 if other else 0 if version == 'a' else 1
     x = p[n] if n < len(p) else p[n % len(p)]; again = n >= len(p) and len(p) < 3    # fewer suitable looks than needed: the same design turned round
     ref = refs.get(x['id'])
     if not ref: raise RuntimeError('the chosen design was turned off just now')
-    rec = study(ref)
+    base = study(ref); recs = {b: study(refs[b]) for b in (x.get('borrow') or {}).values()}
+    from design import trace as TR
+    rec = TR.borrow(base, x, recs)
     if problems and not other: x = refit(F, rec, x, problems)
-    return SE.make(ref, rec, flip=again, adapt=x), ref, x
+    return SE.make(ref, rec, flip=again, adapt=x), ref, {**x, '_base': base, '_recs': recs, '_refs': {b: refs[b] for b in recs}}
 
 
 if __name__ == '__main__':
     if '--study' in sys.argv:
         bad = 0
         for r in live():
-            try: study(r); print('studied', r['id'], r['search_label'])
+            try: locate(r, study(r)); print('studied', r['id'], r['search_label'])
             except Exception as ex: bad += 1; print('FAILED', r['id'], str(ex)[:300])
         sys.exit(1 if bad else 0)
     if '--decide' in sys.argv:          # decisions only, for businesses already read. Builds nothing

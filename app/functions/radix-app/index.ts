@@ -304,6 +304,34 @@ Deno.serve(async (req) => {
         }
         return J({ ok: true, connected: true, jobs: latest, names });
       }
+      // The report behind a redesign: which picked website every part came from, and what he wants to do about it (Dec 22 2026).
+      case "design_trace": {
+        const id = String(a.lead_id || "");
+        if (!ID.test(id)) return J({ error: "bad lead_id" }, 400);
+        const [t, n, p] = await Promise.all([db(`radix_design_traces?select=site_id,version,ref_ids,trace,built_at&lead_id=eq.${encodeURIComponent(id)}&order=version`), db("radix_reference_notes?select=ref_id,layer,verdict"), db("radix_design_references?select=*")]);
+        if (!t.ok || !n.ok || !p.ok) return J({ error: "trace could not be read" }, 502);
+        const used: Record<string, number> = {};
+        for (const r of new Set(t.body.flatMap((x: any) => x.ref_ids))) {
+          const u = await db(`radix_design_traces?select=lead_id&ref_ids=cs.{${Number(r)}}&limit=2000`);
+          if (u.ok) used[String(r)] = new Set(u.body.map((x: any) => x.lead_id).filter((x: string) => x !== id)).size;
+        }
+        return J({ ok: true, versions: t.body, notes: n.body, picked: p.body.map((x: any) => Number(x.id ?? x.result_id)), used });
+      }
+      case "reference_note": {
+        const ref = Number(a.ref_id), layer = String(a.layer || ""), v = a.verdict === null ? null : String(a.verdict || "");
+        if (!Number.isSafeInteger(ref) || ref < 1 || !/^[a-z_]{3,12}$/.test(layer) || (v !== null && !["avoid", "love"].includes(v))) return J({ error: "bad note" }, 400);
+        const r = v === null ? await db(`radix_reference_notes?ref_id=eq.${ref}&layer=eq.${layer}`, { method: "DELETE" })
+          : await db("radix_reference_notes?on_conflict=ref_id,layer", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ ref_id: ref, layer, verdict: v, site_id: a.site_id ? String(a.site_id).slice(0, 120) : null, at: new Date().toISOString() }) });
+        await event("app.reference_note", null, { device, ref, layer, verdict: v, ok: r.ok });
+        return r.ok ? J({ ok: true }) : J({ error: "note was not saved" }, 502);
+      }
+      case "reference_pick": {   // the same switch as in the reference library
+        const ref = Number(a.ref_id);
+        if (!Number.isSafeInteger(ref) || ref < 1 || typeof a.on !== "boolean") return J({ error: "bad reference" }, 400);
+        const r = await db("rpc/taste_set_reference", { method: "POST", body: JSON.stringify({ p_id: ref, p_on: a.on }) });
+        await event("app.reference_pick", null, { device, ref, on: a.on, ok: r.ok });
+        return r.ok ? J({ ok: true }) : J({ error: "the reference switch did not answer" }, 502);
+      }
       case "lead_media": {
         const id = String(a.lead_id || "");
         if (!ID.test(id)) return J({ error: "bad lead_id" }, 400);
