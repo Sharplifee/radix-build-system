@@ -18,7 +18,9 @@ Answer with JSON only:
  "customer_lines": [n, ...],   // every line you chose or considered that is a customer talking, not the business
  "show_rating": true|false,    // would the owner be glad to have the Google rating in the brief shown large on their page?
  "missing": "anything the brief says must be shown that is not in the lines, or empty"}
-Each line can be used once. Start "about" with a line that makes sense on its own. Never put a customer's words anywhere but reviews. Leave out menus and buttons of the old site, legal text, expired offers, other companies' text, and addresses, phones, emails or hours (the page already shows those). null or [] is right when nothing fits."""
+Each line can be used once. Start "about" with a line that makes sense on its own. Never put a customer's words anywhere but reviews. Leave out menus and buttons of the old site, legal text, expired offers, other companies' text, and addresses, phones, emails or hours (the page already shows those). null or [] is right when nothing fits.
+Read your page back as a stranger would. Every line has to make sense to someone who has read nothing else: no "then", "this" or "these" pointing at something that is not there, no old holiday or limited-time post, nothing the brief says to be careful with. Never say the same thing twice, also not a paragraph and a sentence from inside it.
+Where a line number is asked for "headline" or for a "name", you may give {"n": 12, "words": "pollo a la brasa"} instead, to use only some of the line: the words must stand in that line exactly so. Use it when the good part (a dish, a treatment, a short phrase) sits inside a longer line. A "name" is a label, not a sentence."""
 
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
 from rolodex import ai as rolodex
@@ -78,7 +80,7 @@ def lines(F, full=False):
         k = norm(x['name'])
         if k in seen: continue
         seen.add(k); offers[len(out)] = x; out.append(x['name']); where.append('OFFER')
-    for t in F.get('about_text') or []: pieces(t, 'about them')
+    for t in (F.get('about_text') or []) if F.get('about_from') != 'listing' else []: pieces(t, 'about them')
     for p in F.get('pages') or []:
         w = (p.get('title') or p.get('url') or 'page')[:60]
         for h in p.get('headings') or []: add(h.get('t'), w)
@@ -128,18 +130,37 @@ def part_of_review(t, L, said):
 
 def assemble(pick, L, offers=None):
     used = set(); offers = offers or {}
-    num = lambda n: int(n) if str(n).lstrip('-').isdigit() and 0 <= int(n) < len(L) else None
+    def num(n):
+        n = n.get('n') if isinstance(n, dict) else n
+        return int(n) if str(n).isdigit() and int(n) < len(L) else None
+    shown = []
+    def fresh(t):
+        """The part of a line that is not on the page yet, so nothing is said twice."""
+        for u in shown:
+            if len(u) < 12: continue
+            if norm(t) in norm(u): return ''
+            if t.startswith(u) or t.endswith(u): t = t.replace(u, '', 1).strip(' -\u2013:')
+            elif norm(u) in norm(t) and len(u) > len(t) * .5: return ''
+        return t if len(t) >= 3 else ''
     said = {num(n) for n in (pick.get('customer_lines') or []) + [(r or {}).get('quote') for r in pick.get('reviews') or [] if isinstance(r, dict)]} - {None}
     def get(n, review=False):
-        n = num(n)
-        if n is None or n in used or (not review and part_of_review(L[n], L, said)): return ''
-        used.add(n); return L[n]
+        part = n.get('words') if isinstance(n, dict) else None; n = num(n)
+        if n is None or (not review and part_of_review(L[n], L, said)): return ''
+        if part:
+            i = L[n].lower().find(str(part).strip().lower())
+            t = L[n][i:i + len(str(part).strip())] if i >= 0 else ''
+            if t and t[0].islower(): t = t[0].upper() + t[1:]
+            if any(norm(t) == norm(u) for u in shown): return ''
+        elif n in used: return ''
+        else: used.add(n); t = L[n] if review else fresh(L[n])
+        if t: shown.append(t)
+        return t
     def rows(items, most):
         got = []
         for x in (items or [])[:most]:
             if not isinstance(x, dict): continue
-            nm = get(x.get('name')); price = (offers.get(num(x.get('name'))) or {}).get('price')
-            if nm and len(nm) <= 120: got.append({'name': no_emoji(nm), 'desc': no_emoji(get(x.get('desc'))), 'price': price})
+            nm = get(x.get('name')); price = (offers.get(num(x.get('name'))) or {}).get('price') if not isinstance(x.get('name'), dict) else None
+            if nm and len(nm) <= 70: got.append({'name': no_emoji(nm), 'desc': no_emoji(get(x.get('desc'))), 'price': price})
         return [x for x in got if x['name']]
     c = {'headline': get(pick.get('headline')), 'subhead': get(pick.get('subhead')), 'about': [x for x in (no_emoji(get(n)) for n in (pick.get('about') or [])[:6]) if x],
          'services': rows(pick.get('services'), 24), 'highlights': [x for x in (no_emoji(get(n)) for n in (pick.get('highlights') or [])[:6]) if x], 'reviews': [], 'more': None, 'show_rating': pick.get('show_rating')}
@@ -171,6 +192,10 @@ def whole_reviews(c, F):
     c['reviews'] = out
     return c
 
+def as_page(c):
+    rows = lambda t, x: [f'[{t}]'] + [f"- {i['name']} {i['price'] or ''}: {i['desc']}" for i in x] if x else []
+    return '\n'.join(['[top] ' + c['headline'], c['subhead'] or '', *rows('offers', c['services']), '[about]', *c['about'], *['* ' + h for h in c['highlights']], '[reviews]', *[f'"{r["quote"]}" {r["who"]}' for r in c['reviews']], *(rows(c['more']['title'], c['more']['items']) if c['more'] else [])])
+
 def write(F, version, C, other=None, problems=None, photos=0):
     """other: what the other version of this site already used. problems: why the last try was turned down."""
     from reader.understand import for_prompt
@@ -182,6 +207,12 @@ def write(F, version, C, other=None, problems=None, photos=0):
                       '". If their words allow it, lead this one from a different angle that is just as true to them. Do not settle for a weaker page to be different.\n')
     if problems: ask += '\nThe last try at this page was turned down. Fix whatever your choices can fix:\n- ' + '\n- '.join(str(p)[:300] for p in problems[:10]) + '\n'
     ask += '\nSOURCE LINES' + numbered(L, where, offers)
-    good = lambda d: bool(assemble(d, L, offers)['headline'])
-    d, info = rolodex.ask_json(ask, valid=good, timeout=150)      # nobody free to answer: the build is tried again later, never filled in by rule
+    good = lambda d: 0 < len(assemble(d, L, offers)['headline']) <= 95
+    d, info = rolodex.ask_json(ask, valid=good, timeout=200, best=True)      # nobody free to answer: the build is tried again later, never filled in by rule
+    # the editor reads its own page once before anyone else does
+    try:
+        d, second = rolodex.ask_json(ask + '\n\nYOUR FIRST DRAFT (your choices, then the page they make)\n' + json.dumps({k: v for k, v in d.items() if k != 'missing'}, ensure_ascii=False) + '\n\n' + as_page(whole_reviews(assemble(d, L, offers), F)) +
+                                     '\n\nRead that page as a customer and then as the owner. Fix what is weak, repeated, out of order, out of date, cut off, mislabeled or missing, and give the complete final choices in the same JSON shape (unchanged where it is already right).', valid=good, timeout=200, best=True)
+        info['read_back_by'] = second['model']
+    except Exception as ex: info['tried'].append('read-back: ' + str(ex)[:80])
     return whole_reviews(assemble(d, L, offers), F), {'model': info['model'], 'account': info['account'], 'mode': 'verbatim', 'seconds': info['seconds'], 'tried': info['tried'], 'lines': len(L), 'missing': str(d.get('missing') or '')[:300]}

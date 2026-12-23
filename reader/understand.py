@@ -17,10 +17,10 @@ ASK = '''A studio rebuilds websites for small, independent local businesses and 
 Answer as JSON:
 "type": what it is, 1 to 3 plain lowercase words a customer would use. Go by their own words; the listing label can be wrong.
 "label": the same for display on the site, properly capitalized (keep HVAC, RV, DJ and the like in capitals).
-"kind": "local" (independent: one shop, a person, a family business, a small team with a few nearby spots, even if it sells or is certified by big brands, shares a word with a chain's name, or says "independently owned and operated"), "chain" (a franchise, licensed or company-run location of a brand, or an agent whose whole presence is the parent brand's), "large" (a big company, hospital group, government, school or church), or "unsure". The clues are only clues: "Allstate Concrete" is not Allstate, "Beto's Tires" is not Beto's restaurant.
+"kind": "local" (independent: one shop, a person, a family business, a small team with a few nearby spots, even if it sells or is certified by big brands, shares a word with a chain's name, or says "independently owned and operated"), "chain" (a franchise, licensed or company-run location of a brand, or an agent whose whole presence is the parent brand's), "large" (a big or regional company with many locations, hospital group, government, school or church), or "unsure". The clues are only clues: a tire shop that shares a word with a restaurant chain is not that chain. But when the name IS a known brand in the same line of business, or its website or text belongs to a bigger company, it is part of that brand, so also use what you know.
 "kind_why": one sentence with the evidence.
 "open": "open", "closed" (the whole business has shut), "not taking customers" (turns away all new customers), or "unsure". A closed day, a moved shop, one closed location or one paused service is still "open".
-"buildable": true if an honest, good-looking one-page site could be made from what is here (their own words, photos, services, reviews, contact details all count; strong photos can make up for few words). false only if it would come out empty.
+"buildable": could an honest page worth showing the owner be made from what is here? The page can only use sentences the business itself published, never anything written for it, so there must be at least a line of theirs that can open the page and something real to say or show under it (strong photos can make up for few words). Listing text, a name, an address and a rating alone are not enough.
 "why_not": if not buildable, what is missing, in one plain sentence. Otherwise "".
 "customers": who buys from them and what those people want to know or see first, 1 or 2 sentences.
 "known_for": what is genuinely special here, 1 to 5 short points, each backed by the material.
@@ -32,7 +32,7 @@ Answer as JSON:
 "names": what to call these parts on THIS business's page, 1 to 3 plain words each, no claims: {{"offer": e.g. Menu, Services, Treatments, Classes, Practice areas, "photos": e.g. Our work, The shop, Photos, "about": e.g. About, Our story, Meet Dana}}.
 "must_show": up to 8 things found here that a customer or the owner would miss if the page left them out (named services with prices, a team, financing, awards, areas served, a guarantee, years in business...). Name each one concretely.
 "careful": things that would be wrong or embarrassing to put on the page (outdated offers, another company's words, a holiday notice, a low rating...). [] if none.
-"note": one warm, specific, true sentence to the owner about what stood out in their business, for the message that goes with the site. No flattery that could be said to anyone, no made-up facts.'''
+"note": one warm, specific, true sentence to the owner about what stood out in their business, for the message that goes with the site. No flattery that could be said to anyone, no made-up facts, no doubts or research notes.'''
 
 
 def clues(chain, f):
@@ -68,7 +68,7 @@ def material(f, chain, bodies=None, limit=30000):
     if lk: out.append('LINKS:\n' + '\n'.join(f"{n}: \"{l['t']}\" {l['href'][:140]}" for n, l in enumerate(lk)))
     if f.get('emails'): out.append('EMAILS:\n' + '\n'.join(f'{n}: {x}' for n, x in enumerate(f['emails'])))
     if f.get('hours_found'): out.append('HOUR LINES:\n' + '\n'.join(f'{n}: {x}' for n, x in enumerate(f['hours_found'])))
-    words = [f.get('description') or ''] + (f.get('about_text') or []); text = '\nABOUT:\n' + '\n'.join(dict.fromkeys(x for x in words if x))
+    words = [f.get('description') or ''] + (f.get('about_text') or []); text = ('\nLISTING TEXT (not written by the business):\n' if f.get('about_from') == 'listing' else '\nABOUT:\n') + '\n'.join(dict.fromkeys(x for x in words if x))
     pages = [(p.get('title') or p.get('url') or '', (bodies or {}).get(p.get('url')) or '\n'.join([h.get('t') or '' for h in p.get('headings') or []] + (p.get('text') or []) + (p.get('short') or []))) for p in f.get('pages') or []]
     share = max(1500, (limit - len(text)) // max(1, len(pages)))       # every page gets a fair share, so later pages are never lost
     for t, body in pages: text += f'\n\n## Page: {t}\n{body[:share]}'
@@ -81,7 +81,7 @@ def brief(f, chain=None, bodies=None, shot=None):
     def ok(d): return bool(d.get('type')) and d.get('kind') in KINDS and d.get('open') in ('open', 'closed', 'not taking customers', 'unsure') and isinstance(d.get('buildable'), bool) \
         and act(d.get('action')) and (d.get('second') is None or act(d['second'])) and isinstance(d.get('names'), dict) and isinstance(d.get('must_show'), list) \
         and (d.get('email') is None or d['email'] in range(ne)) and all(h in range(nh) for h in d.get('hours') or [])
-    d, info = ai.ask_json(ASK.format(material=material(f, chain, bodies), actions='|'.join(ACTIONS)), [shot] if shot else (), valid=ok, timeout=150)
+    d, info = ai.ask_json(ASK.format(material=material(f, chain, bodies), actions='|'.join(ACTIONS)), [shot] if shot else (), valid=ok, timeout=200, best=True)
     name = lambda s, alt: s.strip() if isinstance(s, str) and re.fullmatch(r"[A-Za-z&'\u2019 -]{3,26}", s.strip()) and len(s.split()) <= 4 else alt
     for k in ('action', 'second'):
         if d.get(k): d[k] = {'do': d[k]['do'], 'url': lk[d[k]['link']]['href'] if d[k].get('link') is not None else None, 'label': name(d[k].get('label'), None)}

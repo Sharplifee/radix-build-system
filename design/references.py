@@ -172,7 +172,7 @@ def plan(F):
         return isinstance(ch, list) and isinstance(d.get('fit'), dict) and set(map(str, d['fit'])) >= ids and len(ch) <= 3 and len({(str(x.get('id')), json.dumps(x.get('adapt') or {}, sort_keys=True)) for x in ch}) == len(ch) and all(
             str(x.get('id')) in ids and x.get('opens') in ('light', 'dark') and sorted(x.get('order') or []) == sorted(SE.BLOCKS) and
             all(k in ADAPT and v in {o for o, _ in SE.FIELDS[k]} for k, v in (x.get('adapt') or {}).items()) for x in ch)
-    a, info = ai.ask_json(PLAN.format(biz=biz, refs='\n'.join(lines), adapt=allowed, more='; picture 2 shows photos this business already has' if mine else ''), pics, valid=ok, timeout=150)
+    a, info = ai.ask_json(PLAN.format(biz=biz, refs='\n'.join(lines), adapt=allowed, more='; picture 2 shows photos this business already has' if mine else ''), pics, valid=ok, timeout=200, best=True)
     fit = {k: float(v) for k, v in ((str(k), v) for k, v in a['fit'].items()) if k in ids}
     got = [{'id': str(x['id']), 'fit': fit[str(x['id'])], 'why': str(x.get('why') or '')[:300], 'opens': x['opens'], 'order': x['order'], 'adapt': x.get('adapt') or {}} for x in a['chosen'] if fit[str(x['id'])] >= MIN_FIT]
     if not got:

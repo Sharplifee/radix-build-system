@@ -49,9 +49,10 @@ def from_priced(lines, url):
             continue
         name = clean(t[:m.start()]) or clean(t[m.end():])
         name = re.sub(r'\.{2,}|…', ' ', name).strip()
-        name = re.sub(r'\s*(starting at|starts at|from|only)$', '', name, flags=re.I).strip()
+        lead = re.search(r'(?i)\b(starting at|starts at|starting from|from|as low as)\W*$', t[:m.start()])      # "Starting at $200" is not "$200"
+        name = clean(re.sub(r'\s*\b(starting at|starts at|starting from|from|as low as|only)\W*$', '', name, flags=re.I))
         if good_name(name):
-            out.append({'name': name, 'price': clean(m.group(0)), 'source': url})
+            out.append({'name': name, 'price': (lead.group(1) + ' ' if lead else '') + clean(m.group(0)), 'source': url})
     return out
 
 

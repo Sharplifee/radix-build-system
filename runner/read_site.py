@@ -318,7 +318,7 @@ def read(lead_id, browser):
         biz['address'] = listing.get('address')
     f['business'] = biz
     if not f['about_text'] and rec.get('about_text'):
-        f['about_text'] = rec['about_text']
+        f['about_text'] = rec['about_text']; f['about_from'] = 'listing'      # someone else's description of them: a clue, never page copy
     f['phones'] = list(dict.fromkeys((f.get('phones') or []) + rec['phones'] + ([listing['phone']] if listing and listing.get('phone') else [])))[:4]
     f['emails'] = list(dict.fromkeys((f.get('emails') or []) + rec['emails'] + ([listing['email'].lower()] if listing and listing.get('email') else [])))[:4]
     f['social'] = {**rec['social'], **(f.get('social') or {})}
@@ -329,7 +329,7 @@ def read(lead_id, browser):
         if not f['hours_found'] and listing.get('hours'):
             f['hours_found'] = listing['hours']; f['hours_source'] = 'openstreetmap'
         if listing.get('description') and not f['about_text']:
-            f['about_text'] = [listing['description']]
+            f['about_text'] = [listing['description']]; f['about_from'] = 'listing'
         used.append('openstreetmap')
     if f['hours_found'] and 'hours_source' not in f:
         f['hours_source'] = 'website'
@@ -340,7 +340,7 @@ def read(lead_id, browser):
         f['phones'] = list(dict.fromkeys(f['phones'] + social_page.get('phones', [])))[:4]
         f['emails'] = list(dict.fromkeys(f['emails'] + social_page.get('emails', [])))[:4]
         if social_page.get('about'):
-            f['about_text'] = f['about_text'] or [social_page['about']]
+            if f.get('about_from') == 'listing' or not f['about_text']: f['about_text'] = [social_page['about']]; f.pop('about_from', None)
         if social_page.get('shot'):
             f['shots']['social_page'] = social_page['shot']
         imgs, best, dropped, counts = sort_images(social_page.get('images'), None, None, None)
@@ -354,6 +354,7 @@ def read(lead_id, browser):
         if source == 'lead record': source = 'social dig'
         f['phones'] = list(dict.fromkeys(f['phones'] + dug['phones']))[:4]
         f['emails'] = list(dict.fromkeys(f['emails'] + dug['emails']))[:4]
+        if dug['about'] and f.get('about_from') == 'listing': f['about_text'] = []; f.pop('about_from')
         f['about_text'] = list(dict.fromkeys((f['about_text'] or []) + dug['about']))
         f['social'] = {**f['social'], **dug['social']}
         if dug['posts']:

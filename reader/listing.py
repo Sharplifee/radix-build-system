@@ -115,6 +115,7 @@ def from_record(lead):
     prof = lead.get('profile') or {}
     emails = [e for e in (prof.get('emails') or []) + ((prof.get('card') or {}).get('emails') or []) if isinstance(e, str) and '@' in e]
     about = prof.get('about') if isinstance(prof.get('about'), str) else None
+    if about: about = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), about)
     about_sentence = about if about and (len(about) > 70 or re.search(r'[.!]\s', about)) else None
     cats = [] if about_sentence else [x.strip() for x in (about or '').split(',') if x.strip()][:6]
     btype = lead.get('niche') if lead.get('niche') and lead.get('niche') not in ('local business',) else None

@@ -184,10 +184,10 @@ def chain(J, times):
             ok = rc == 0 and verdict.get('pass') is True
             log(lead_id, f'check_{v}', ok, {'attempt': attempt, 'seconds': sec, 'score': verdict.get('score'), 'problems': verdict.get('problems', [])[:12]}, job_id)
             if ok:
-                # Good enough to publish. If the inspector still says something important is missing, one more try; the better page is kept.
+                # Good enough to publish. If the inspector still sees something worth improving, one more try; the better page is kept.
                 if kept and (verdict.get('score') or 0) < kept[2]: break
                 keep = f + f'.{attempt}'; shutil.copy(f, keep); kept = (sid, keep, verdict.get('score') or 0)
-                if verdict.get('missing') and attempt == 1: problems = ['missing: ' + str(x) for x in verdict['missing']]; continue
+                if verdict.get('improve') and attempt == 1: problems = verdict['improve']; continue
                 break
             if kept: break
             problems = verdict.get('problems') or ['checker failed with no reason']

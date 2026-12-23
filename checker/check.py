@@ -631,15 +631,12 @@ def chk_purpose(B, S, FX, enabled):
         except Exception: pass
     if not old: old = '. ' + ('It has no website of its own now' if (FX.sheet or {}).get('status') != 'ok' else 'Its current website could not be shown')
     ask = R.PURPOSE.format(old=old, biz=f"{FX.L.get('name')}, {FX.L.get('city') or ''}\n{for_prompt(FX.F.get('brief'))}", own=material(FX.F, None, limit=16000), page=B['pc']['content']['text'][:9000])
-    try: a, info = rolodex.ask_json(ask, pics, valid=lambda d: isinstance(d.get('right_business'), bool) and isinstance(d.get('proud'), bool) and isinstance(d.get('wrong'), list) and isinstance(d.get('missing'), list), timeout=150)
+    try: a, info = rolodex.ask_json(ask, pics, valid=lambda d: isinstance(d.get('right_business'), bool) and isinstance(d.get('proud'), bool) and isinstance(d.get('stop'), list) and isinstance(d.get('polish'), list) and isinstance(d.get('missing'), list), timeout=200, best=True)
     except Exception as e: return result(False, 0, [f'nobody could judge the page just now: {str(e)[:200]}'], severe=True)
-    probs = ([] if a['right_business'] else ['it is not plain what this business is or does']) + ['wrong on the page: ' + str(x)[:200] for x in a['wrong'][:5]]
-    if a.get('better') is False: probs.append('not clearly better than what the business has now')
-    if not a['proud']: probs.append('the owner would not be proud of it')
-    severe = bool(probs)
-    if severe and a.get('worst'): probs.append('fix first: ' + str(a['worst'])[:200])
-    missing = [str(x)[:200] for x in a['missing'][:5]]
-    return result(not severe, 0 if severe else 1 - .15 * len(missing), probs, severe=severe, missing=missing, answers=a, model=info['model'], notes=['missing: ' + x for x in missing])
+    probs = ([] if a['right_business'] else ['it is not plain what this business is or does']) + ['must not be shown: ' + str(x)[:250] for x in a['stop'][:5]]
+    if a.get('better') is False: probs.append('not better than what the business has now')
+    better = ['missing: ' + str(x)[:200] for x in a['missing'][:4]] + ['could be better: ' + str(x)[:200] for x in a['polish'][:4]]      # worth one more try, never a reason to hold a good page back
+    return result(not probs, 0 if probs else max(.2, 1 - .08 * len(better) - (0 if a['proud'] else .3)), probs + (better if probs else []), severe=bool(probs), improve=better, answers=a, model=info['model'], notes=better)
 
 
 def chk_reference(html):
@@ -729,7 +726,7 @@ def main():
             except Exception as e:
                 problems.append(f'note: screenshot upload failed: {str(e)[:80]}')
     checks_out = {k: {'ok': v['ok'], 'score': round(v['frac'] * R.WEIGHTS[k], 1), 'weight': R.WEIGHTS[k], 'hard': k in R.HARD, 'problems': v['problems'],
-                      **{x: v[x] for x in ('model', 'missing', 'answers', 'diff', 'same', 'notes', 'note', 'skipped', 'severe', 'hours_lines') if x in v}} for k, v in C.items()}
+                      **{x: v[x] for x in ('model', 'improve', 'answers', 'diff', 'same', 'notes', 'note', 'skipped', 'severe', 'hours_lines') if x in v}} for k, v in C.items()}
     if not A.no_save:
         row = {'lead_id': A.lead, 'version': A.version, 'site_id': site_id, 'pass': ok, 'score': score, 'problems': problems, 'checks': checks_out,
                'timings': T, 'signature': B['pc']['sig'], 'shots': shots, 'file_sha256': sha, 'checker_version': R.CHECKER_VERSION}
@@ -746,7 +743,7 @@ def main():
             if B[kind].get('shot'): open(os.path.join(A.keep, f'{site_id}-{kind}.jpg'), 'wb').write(B[kind]['shot'])
         json.dump({'site_id': site_id, 'pass': ok, 'score': score, 'checks': checks_out, 'timings': T, 'signature': B['pc']['sig']},
                   open(os.path.join(A.keep, f'{site_id}-report.json'), 'w'), indent=1)
-    print(json.dumps({'pass': ok, 'score': score, 'problems': problems, 'missing': C['purpose'].get('missing') or [], 'site_id': site_id, 'seconds': T['total']}))
+    print(json.dumps({'pass': ok, 'score': score, 'problems': problems, 'improve': C['purpose'].get('improve') or [], 'site_id': site_id, 'seconds': T['total']}))
     return 0 if ok else 1
 
 

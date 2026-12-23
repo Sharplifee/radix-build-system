@@ -65,7 +65,7 @@ PROBE = '''()=>{const vw=innerWidth,de=document.documentElement;
   title:document.title.slice(0,120),text:(document.body?document.body.innerText:'').slice(0,60000),html:document.documentElement.outerHTML.slice(0,400000)}}'''
 
 
-def claude_look(prompt, jpg, tokens, model='claude-sonnet-5-5'):
+def claude_look(prompt, jpg, tokens, model='claude-sonnet-5-6'):
     """Second judge: Claude on Connor's own plan (tokens labeled 'Radix Designs – Claude plan token 1/2')."""
     msg = {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': base64.b64encode(jpg).decode()}}, {'type': 'text', 'text': prompt}]}}
     err = 'no token'

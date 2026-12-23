@@ -10,12 +10,12 @@ import base64, json, os, re, shutil, subprocess, threading, time, urllib.error, 
 CLAUDE = [577, 578]; GROK = [348]; GROQ = [435, 436]; OPENROUTER = [149]; GEMINI = [482, 483, 484, 485, 479, 478]
 FORBIDDEN = {445}
 XAI, GQ, OR = 'https://api.x.ai/v1/chat/completions', 'https://api.groq.com/openai/v1/chat/completions', 'https://openrouter.ai/api/v1/chat/completions'
-PICTURES = ([('claude', i, 'claude-sonnet-5-5') for i in CLAUDE]
+PICTURES = ([('claude', i, 'claude-sonnet-5-6') for i in CLAUDE]
             + [('grok', i, m) for m in ('grok-4.7', 'grok-4.20-0309-non-reasoning') for i in GROK]
             + [('gemini', i, m) for m in ('gemini-flash-lite-latest', 'gemini-3.5-flash-lite') for i in GEMINI]
             + [('groq', i, 'qwen/qwen3.8-27b') for i in GROQ]
             + [('openrouter', i, m) for m in ('google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free', 'nvidia/nemotron-3.5-super-vl:free') for i in OPENROUTER])
-WORDS = ([('claude', i, 'claude-sonnet-5-5') for i in CLAUDE]
+WORDS = ([('claude', i, 'claude-sonnet-5-6') for i in CLAUDE]
          + [('grok', i, m) for m in ('grok-4.20-0309-non-reasoning', 'grok-4.7') for i in GROK]
          + [('groq', i, m) for m in ('openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b') for i in GROQ]
          + [('gemini', i, m) for m in ('gemini-flash-lite-latest', 'gemini-3.5-flash-lite') for i in GEMINI]
@@ -44,7 +44,7 @@ def _call(kind, key, model, prompt, pics, timeout):
         if not shutil.which('claude'): raise RuntimeError('Claude Code not installed')
         content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': b}} for b in b64] + [{'type': 'text', 'text': prompt}]
         r = subprocess.run(['claude', '-p', '--model', model, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'],
-                           input=json.dumps({'type': 'user', 'message': {'role': 'user', 'content': content}}) + '\n', capture_output=True, text=True, timeout=150,
+                           input=json.dumps({'type': 'user', 'message': {'role': 'user', 'content': content}}) + '\n', capture_output=True, text=True, timeout=max(150, timeout),
                            env={**os.environ, 'CLAUDE_CODE_OAUTH_TOKEN': key, 'ANTHROPIC_API_KEY': ''})
         res = next((json.loads(x) for x in reversed(r.stdout.splitlines()) if '"type":"result"' in x), None)
         if not res or res.get('is_error') or not res.get('result'): raise RuntimeError(str((res or {}).get('result') or r.stderr or r.stdout)[:120])
@@ -67,10 +67,10 @@ def parse(text):
     t = re.sub(r'(?s)<think>.*?</think>', '', text or '')
     return json.JSONDecoder().raw_decode(t[t.index('{'):])[0]     # the first complete answer, whatever is written after it
 
-def ask_json(prompt, pics=(), valid=None, skip=(), timeout=90):
-    """Returns (answer, info). valid(answer) must be true, otherwise the next one is asked. skip: kinds to leave out."""
+def ask_json(prompt, pics=(), valid=None, skip=(), timeout=90, best=False):
+    """Returns (answer, info). valid(answer) must be true, otherwise the next one is asked. skip: kinds to leave out. best: the few judgments everything else rests on go to Claude's strongest model first."""
     keys, tried = _load(), []
-    for kind, i, model in (PICTURES if pics else WORDS):
+    for kind, i, model in ([('claude', i, 'claude-opus-5-6') for i in CLAUDE] if best else []) + (PICTURES if pics else WORDS):
         k = (i, model)
         if kind in skip or i in FORBIDDEN or not keys.get(i) or _rest.get(k, 0) > time.time() or _rest.get(i, 0) > time.time(): continue
         t0 = time.time()
@@ -84,5 +84,5 @@ def ask_json(prompt, pics=(), valid=None, skip=(), timeout=90):
             elif e.code in (404, 429): _rest[k] = time.time() + (90 if e.code == 429 else 86400)
         except Exception as e:
             tried.append(f'{model}/{i}: {str(e)[:70]}')
-            if kind == 'claude' and re.search(r'limit|auth|401|403|token', str(e), re.I): _rest[i] = time.time() + 900
+            if kind == 'claude' and re.search(r'limit|auth|401|403|token', str(e), re.I): _rest[k if best and 'limit' in str(e).lower() else i] = time.time() + 900      # the strongest model can run out before the rest of the plan does
     raise RuntimeError('every account was busy or refused: ' + '; '.join(tried[-6:]))
