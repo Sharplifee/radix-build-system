@@ -315,7 +315,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         plain = sum(bool(x.get('desc')) for x in rows) * 2 < len(rows)      # mostly names: small boxes, not big empty ones
         if len(rows) > 9 and look in ('cards', 'tiles'): look = 'lines'     # a real menu or price list reads as a list
         price = lambda x: f'<span class="rx-price">{e(x["price"])}</span>' if x.get('price') else ''
-        cards = ''.join(f'<article class="rx-svc"><h3>{e(x["name"])}{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
+        cards = ''.join(f'<article class="rx-svc"><h3{" class=has-price" if x.get("price") else ""}><span>{e(x["name"])}</span>{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
         return (f'<section class="rx-services s-{look} t-{tone}" id="{sec}" data-sec="{sec}"><div class="rx-wrap"><div class="rx-head">' + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h2>{e(title)}</h2></div><div class="rx-svc-grid{" b5-plain" if plain else ""}">{cards}</div></div></section>')
     if c['services']:
         nav_l['services'] = names['offer']
