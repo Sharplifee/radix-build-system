@@ -19,6 +19,17 @@ if refs:
         try: check('a plan holding a design turned off is thrown away', str(R.choose(F, 'a', ready=p)[1]['id']) != gone)
         except R.NoPicks as ex: print('     ', ex)
     except R.NoPicks as ex: print('     nothing suits:', ex)
+R.live = lambda: refs; real_notes = R.notes
+if refs:      # a part he blocked never reaches a page: every pick's photo layout and lettering is blocked except one
+    keep = str(refs[0]['id']); R.notes = lambda: {str(r['id']): {'photos': 'avoid', 'headline': 'avoid'} for r in refs if str(r['id']) != keep}
+    try:
+        p = R.plan(F); good = True
+        for v in 'ab':
+            st, ref, x = R.choose(F, v, ready=p); src = R.study(next(r for r in refs if str(r['id']) == keep))
+            good &= st['rec']['headline_font'] == src['headline_font'] and (str(ref['id']) == keep or set(x['borrow'].values()) == {keep}); print('     ', v, 'design', ref['id'], 'borrows', x['borrow'])
+        check('blocked parts are taken from another pick instead', good)
+    except R.NoPicks as ex: print('     nothing suits:', ex)
+    R.notes = real_notes
 R.live = real; R.LIST = 'https://taste-library-lemon.vercel.app/not-here.json'; R.time.sleep = lambda s: None
 check('list unreachable: stops, no old copy used', raises(RuntimeError, R.live))
 sys.exit(1 if n else 0)
