@@ -307,10 +307,10 @@ Deno.serve(async (req) => {
           if (n.ok) names = Object.fromEntries(n.body.map((x: any) => [x.id, x.name]));
         }
         if (a.finished) {
-          const ids = Object.keys(latest).slice(0, 150), n = ids.length ? await db(`lead_engine_leads?select=id,name,city,category&id=${inList(ids)}`) : { ok: true, body: [] };
+          const ids = Object.keys(latest).slice(0, 150), n = ids.length ? await db(`lead_engine_leads?select=id,name,city,niche&id=${inList(ids)}`) : { ok: true, body: [] };
           if (!n.ok) return J({ error: "finished designs could not be read" }, 502);
           const who = Object.fromEntries(n.body.map((x: any) => [x.id, x]));
-          const list = ids.filter((id) => who[id]).map((id) => { const j = latest[id]; return { id, job: j.id, name: who[id].name, city: who[id].city, type: who[id].category, link_a: j.link_a, link_b: j.link_b, seen_a: j.seen_a || null, seen_b: j.seen_b || null, at: j.finished_at, pic: null as string | null }; })
+          const list = ids.filter((id) => who[id]).map((id) => { const j = latest[id]; return { id, job: j.id, name: who[id].name, city: who[id].city, type: who[id].niche, link_a: j.link_a, link_b: j.link_b, seen_a: j.seen_a || null, seen_b: j.seen_b || null, at: j.finished_at, pic: null as string | null }; })
             .sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
           await Promise.all(list.slice(0, 40).map(async (d) => { d.pic = await sign("radix-reads", `${d.id}/built-${d.link_a ? "a" : "b"}-pc.jpg`, 3600, 720); }));
           return J({ ok: true, designs: list });
