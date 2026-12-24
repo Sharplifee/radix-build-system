@@ -14,13 +14,13 @@ Answer with JSON only:
  "services": [{"name": n, "desc": n or null}],  // what they offer, up to 24, grouped sensibly. Lines marked OFFER already carry their price; pick every one that matters to customers when there is a real price list
  "highlights": [n, ...],   // concrete reasons to choose them, up to 6
  "reviews": [{"quote": n, "who": n or null}],   // real customers talking, up to 6. The page shows the whole review
- "people": [{"name": n, "role": n or null, "desc": n or null}],   // the people customers would meet, up to 10, each once with a full name; "role" is their job title. Show every owner, partner and professional the business presents, never only some of them. Never put people in services or more
+ "people": [{"name": n, "role": n or null, "desc": n or null}],   // the people customers would meet, up to 10, each once with a full name; "role" is their job title, never an award. Show every owner, partner and professional the business presents, never only some of them. Never put people in services or more
  "legal": [n, ...],   // up to 4 lines a regulated business must show (registration or license statements, required disclosures, trademark notices, attorney advertising). Shown small at the bottom
  "more": {"title": "1 to 3 plain words", "items": [{"name": n, "desc": n or null}]} or null,   // one more part only if this business has something customers want that fits nowhere above: common questions, how it works, areas served, financing, policies. Up to 10 items
  "customer_lines": [n, ...],   // every line you chose or considered that is a customer talking, not the business
  "show_rating": true|false,    // would the owner be glad to have the Google rating in the brief shown large on their page?
  "missing": "anything the brief says must be shown that is not in the lines, or empty"}
-Each line can be used once. Start "about" with a line that makes sense on its own. Never put a customer's words anywhere but reviews. "services" holds only things a customer can hire them for or buy: no people, books, steps, questions or customer types. Keep one kind of thing in "more". Leave out menus and buttons of the old site, legal text (except in "legal"), expired offers, other companies' text, and addresses, phones, emails or hours (the page already shows those). null or [] is right when nothing fits.
+Each line can be used once. Start "about" with a line that makes sense on its own. Never put a customer's words anywhere but reviews. "services" holds only things a customer can hire them for or buy: no people, books, steps, questions or customer types, and a "desc" sells or explains it, never a caution, warning or ingredient list. Keep one kind of thing in "more". Leave out menus and buttons of the old site, legal text (except in "legal"), expired offers, other companies' text, and addresses, phones, emails or hours (the page already shows those). null or [] is right when nothing fits.
 Read your page back as a stranger would. Every line has to make sense to someone who has read nothing else: no "then", "this" or "these" pointing at something that is not there, no old holiday or limited-time post, nothing the brief says to be careful with. Never say the same thing twice, also not a paragraph and a sentence from inside it.
 Where a line number is asked for "headline" or for a "name", you may give {"n": 12, "words": "pollo a la brasa"} instead, to use only some of the line: the words must stand in that line exactly so. Use it when the good part (a dish, a treatment, a short phrase) sits inside a longer line. A "name" is a label of about 6 words or fewer, not a sentence.
 Leave out filler ("we love our clients", "have a great day"), house rules, and posts about one past job dressed up as a service or a reason. Lead the offers with what customers most often come for, by their plain names; a page without its main service is wrong."""
@@ -28,10 +28,14 @@ Leave out filler ("we love our clients", "have a great day"), house rules, and p
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
 from rolodex import ai as rolodex
 
+def no_counter(q):
+    """A like counter that sat under the review is not the customer's words."""
+    return re.sub(r'(?<=[.!?])["\u201d]?\s+\d{1,3}["\u201d]?$', '', q.strip())
+
 def whole_quote(q):
     """A review as the customer wrote it. Only one that was already cut off where it was found is left out."""
     q = q.strip().strip('"\u201c\u201d').strip()
-    q = re.sub(r'(?<=[.!?])["\u201d]?\s+\d{1,3}$', '', q)      # a like counter that sat under the review, not the customer's words
+    q = no_counter(q)
     if len(q) < 12 or re.search(r'(\.\.\.|\u2026|read more|see more)$', q, re.I) or re.search(r'\b(?:Dr|Mr|Mrs|Ms|St|and|the|a|to|of)\.?$', q): return None
     return q
 
@@ -180,8 +184,16 @@ def assemble(pick, L, offers=None):
     c['headline'], c['subhead'] = no_emoji(c['headline']), no_emoji(c['subhead'])
     if len(c['services']) == 1 and not c['services'][0]['desc'] and not c['services'][0]['price']: c['highlights'].insert(0, c['services'].pop()['name'])   # one bare name is not a section
     c['people'] = []
+    def own(n, once=False):      # a person's name and title stand with the person even when the story above mentions them
+        part = n.get('words') if isinstance(n, dict) else None; n = num(n)
+        if n is None or part_of_review(L[n], L, said) or (once and any(norm(L[n]) in norm(u) for u in shown)): return ''
+        t = L[n]
+        if part:
+            i = t.lower().find(str(part).strip().lower()); t = t[i:i + len(str(part).strip())] if i >= 0 else ''
+        shown.append(t); return t
     for x in (pick.get('people') or [])[:10]:
-        if isinstance(x, dict) and (nm := no_emoji(get(x.get('name')))) and len(nm) <= 60: c['people'].append({'name': nm, 'role': no_emoji(get(x.get('role')))[:90], 'desc': no_emoji(get(x.get('desc')))})
+        if isinstance(x, dict) and (nm := no_emoji(own(x.get('name')))) and len(nm) <= 60 and not any(norm(nm) == norm(p['name']) for p in c['people']):
+            role = no_emoji(own(x.get('role'))); c['people'].append({'name': nm, 'role': '' if len(role) > 90 or re.search(r'(?i)\b(award|magazine|rising star|top \d|20\d\d)\b', role) else role, 'desc': no_emoji(own(x.get('desc'), True))})
     c['legal'] = [t for t in (no_emoji(get(n)) for n in (pick.get('legal') or [])[:4]) if t]
     m = pick.get('more')
     if isinstance(m, dict) and re.fullmatch(r"[A-Za-z&'\u2019 -]{3,26}", str(m.get('title') or '').strip()):
@@ -202,6 +214,7 @@ def whole_reviews(c, F):
     for r in c['reviews']:
         full = max((t for t in T if r['quote'] in t and len(t) <= 2000), key=len, default=None)
         q = _review_split(full)[0].strip().strip('"\u201c\u201d').strip() if full and len(full) > len(r['quote']) + 3 else r['quote']
+        q = no_counter(q)
         if norm(q) in seen: continue
         seen.add(norm(q)); out.append({**r, 'quote': q})
     c['reviews'] = out

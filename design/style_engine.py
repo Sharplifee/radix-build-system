@@ -88,6 +88,7 @@ def modes(rec):
     if dark(inv) == dark(bg): inv = '#0e0e0e' if not dark(bg) else '#f6f5f2'
     alt = c['alt'] if dark(c['alt']) == dark(bg) else mix(bg, c['text'], .06)
     band = c['band'] if c['band'] and contrast(c['band'], bg) > 1.25 else (c['accent'] if contrast(c['accent'], bg) > 1.6 and colorsys.rgb_to_hls(*(v / 255 for v in rgb(c['accent'])))[2] > .25 else inv)
+    band = fit(band, ink(band), 6)      # words on the band stay easy to read
     def pack(bg, alt, text, inv):
         return {'base': tone(bg, text, c['accent'], fill), 'alt': tone(alt, text, c['accent'], fill), 'inverse': tone(inv, ink(inv), c['accent'], fill), 'band': tone(band, ink(band), ink(band), 'ink')}
     native = pack(bg, alt, c['text'], inv)

@@ -281,7 +281,7 @@ def labeled_photos(F, rows, sid, do_upload, what, need):
                 k = hashlib.sha1(data).hexdigest()[:10]
                 if w < 240 or h < 240 or k in used: continue
                 used.add(k); url = upload(f'{sid}/p-{k}.webp', data, 'image/webp') if do_upload else i['src']
-                x['img'] = {'url': url, 'src': i['src'], 'w': w, 'h': h, 'alt': x['name'], 'ground': plain_ground(data) if what == 'product' else None, 'ahash': ahash(data)}; break
+                x['img'] = {'url': url, 'src': i['src'], 'w': w, 'h': h, 'alt': x['name'], 'ground': plain_ground(data) if what == 'person' or .8 < w / h < 1.25 else (plain_ground(data) or 'var(--rx-surface)'), 'person': what == 'person', 'ahash': ahash(data)}; break
             except Exception: continue
     n = sum(bool(x.get('img')) for x in rows)
     if n < need or n * 2 < len(rows):
@@ -350,6 +350,7 @@ def initials(n):
     return (w[0][0] + (w[-1][0] if len(w) > 1 else '')).upper() if w else ''
 
 def fit_style(i):
+    if i.get('person'): return f' style="object-fit:contain;object-position:50% 100%;background:{i["ground"]}"' if i.get('ground') else ' style="object-position:50% 0"'
     if i.get('ground'): return f' style="object-fit:contain;background:{i["ground"]}"'
     return ' style="object-position:50% 16%"' if i['h'] > i['w'] * 1.08 else ''      # upright photos are mostly people: keep the faces
 
@@ -422,6 +423,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         plain = sum(bool(x.get('desc')) for x in rows) * 2 < len(rows)      # mostly names: small boxes, not big empty ones
         if len(rows) > 9 and look in ('cards', 'tiles'): look = 'lines'     # a real menu or price list reads as a list
         shown = any(x.get('img') for x in rows)
+        if shown: rows = [{**x, 'desc': x['desc'] if len(x.get('desc') or '') <= 90 else ''} for x in rows]      # the long story is on the product's own page
         if shown: rows, look, plain = sorted(rows, key=lambda x: not x.get('img')), 'shop', False
         price = lambda x: f'<span class="rx-price">{e(x["price"])}</span>' if x.get('price') else ''
         cards = ''.join('<article class="rx-svc">' + (f'<figure class="rx-prod">{img(x["img"])}</figure>' if x.get('img') else '') + f'<h3{" class=has-price" if x.get("price") else ""}><span>' + (f'<a data-track="product" href="{e(x["href"])}" target="_blank" rel="noopener">' if x.get("href") else "") + f'{e(x["name"]).replace("/", "/<wbr>")}' + ("</a>" if x.get("href") else "") + f'</span>{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
@@ -443,7 +445,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         nav_l['people'] = 'Meet the team' if len(c['people']) > 1 else 'Meet ' + c['people'][0]['name'].split()[0]
         faces = any(p.get('img') for p in c['people'])
         cards = ''.join('<article class="rx-person">' + (f'<figure>{img(p["img"])}</figure>' if p.get('img') else f'<figure class="rx-mono" aria-hidden="true"><svg viewBox="0 0 100 115"><text x="50" y="60" text-anchor="middle" dominant-baseline="central">{e(initials(p["name"]))}</text></svg></figure>' if faces else '') + f'<h3>{e(p["name"])}</h3>' + (f'<p class="rx-role">{e(p["role"])}</p>' if p['role'] else '') + (f'<p>{e(p["desc"])}</p>' if p['desc'] else '') + '</article>' for p in c['people'])
-        blocks['people'] = f'<section class="rx-people t-base" id="people" data-sec="people"><div class="rx-wrap"><div class="rx-head"><h2>{e(nav_l["people"])}</h2></div><div class="rx-ppl{" told" if any(p["desc"] for p in c["people"]) else ""}">{cards}</div></div></section>'
+        blocks['people'] = f'<section class="rx-people t-base" id="people" data-sec="people"><div class="rx-wrap"><div class="rx-head"><h2>{e(nav_l["people"])}</h2></div><div class="rx-ppl{" told" if any(p["desc"] for p in c["people"]) else ""}" style="--n:{len(c["people"]) if len(c["people"]) in (2, 3, 4, 5) else 1 if len(c["people"]) == 1 else 3 if len(c["people"]) in (6, 9) else 4}">{cards}</div></div></section>'
         if re.search(r'(?i)team|people|staff|attorney|meet', names['photos']): names = {**names, 'photos': 'Photos'}
     if gallery:
         nav_l['gallery'] = names['photos']
