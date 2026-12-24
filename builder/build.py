@@ -85,10 +85,23 @@ def prepare_image(b, max_w=1800):
     w, h = im.size
     if im.mode in ('P', 'LA') or (im.mode == 'RGBA' and im.getextrema()[3][0] < 250):
         return None, w, h  # transparent graphics are badges or artwork, not photos
-    im = im.convert('RGB')
+    im = trim_border(im.convert('RGB')); w, h = im.size
     if w > max_w: im = im.resize((max_w, int(h * max_w / w))); w, h = im.size
     o = io.BytesIO(); im.save(o, 'WEBP', quality=80, method=4)
     return o.getvalue(), w, h
+
+def trim_border(im):
+    """Posts often carry a plain white or black frame around the photo; in a photo grid that frame looks like a crooked picture."""
+    from PIL import Image, ImageChops
+    w, h = im.size; cs = [im.getpixel(p) for p in ((1, 1), (w - 2, 1), (1, h - 2), (w - 2, h - 2))]
+    for flat in ((255, 255, 255), (0, 0, 0)):
+        if sum(all(abs(v - f) < 12 for v, f in zip(c, flat)) for c in cs) < 2: continue
+        box = ImageChops.difference(im, Image.new('RGB', im.size, flat)).convert('L').point(lambda v: 255 if v > 26 else 0).resize((200, 200), Image.BOX).point(lambda v: 255 if v > 20 else 0).getbbox()
+        if not box: continue
+        x0, y0, x1, y1 = box[0] * w // 200, box[1] * h // 200, box[2] * w // 200, box[3] * h // 200
+        if (x1 - x0) * (y1 - y0) < w * h * .4 or (x1 - x0) * (y1 - y0) > w * h * .985: continue
+        i = max(2, w // 200); return im.crop((x0 + (i if x0 else 0), y0 + (i if y0 else 0), x1 - (i if x1 < w - i else 0), y1 - (i if y1 < h - i else 0)))
+    return im
 
 def words_in_photo(data):
     """Readable words in a photo (tesseract, if installed). Photos with banners, 'View more' buttons or
@@ -170,15 +183,15 @@ def choose_photos(imgs, name, brief, keep=14, problems=None):
     o = io.BytesIO(); sheet.save(o, 'JPEG', quality=86)
     info_l = '\n'.join(f"{n}: {i['w']}x{i['h']}" + (f', described as "{i["alt"][:80]}"' if i.get('alt') else '') + (f", words seen in it: {' '.join(i['words'][:10])[:90]}" if i.get('words') else '') for n, i in enumerate(imgs, 1))
     ids = set(range(1, len(imgs) + 1))
-    ok = lambda a: isinstance(a.get('use'), list) and set(a['use']) <= ids and len(set(a['use'])) == len(a['use']) and isinstance(a.get('top'), list) and set(a['top']) <= set(a['use'])
+    ok = lambda a: isinstance(a.get('use'), list) and set(a['use']) <= ids and len(set(a['use'])) == len(a['use']) and isinstance(a.get('top'), list) and set(a['top']) <= set(a['use']) and isinstance(a.get('calm'), list) and set(a['calm']) <= set(a['use'])
     ask = (f'These numbered photos were published by one small business. You are choosing the photos for its new website.\n\nTHE BUSINESS\n{name}\n{for_prompt(brief)}\n\nTHE PHOTOS\n{info_l}\n\n'
            '"use" = the photos that belong on the page, best first, up to ' + str(keep) + '. Think about what this business\'s customers want to see: its work, products, place, people. Aim for a varied set; of several near-identical shots take the best. '
            'A sign, truck, shirt or menu board with the business\'s own name is a good photo. Leave out what an owner would not want on their site: accidents, flyers, ads, memes, screenshots, text or stickers laid over a picture, slivers cut from another picture, logos and award graphics, blurry or dark shots, other companies, generic stock pictures, or things that have nothing to do with this business. A few good photos beat many weak ones.\n'
-           '"top" = those of them, best first, strong and clear enough to be the first thing a visitor sees. [] if none is.\n"why" = one sentence.\nJSON shape: {"use": [4, 2, 9], "top": [4], "why": "..."}')
+           '"top" = those of them, best first, strong and clear enough to be the first thing a visitor sees. [] if none is.\n"calm" = those of them that could fill the whole screen with a headline laid over the lower left half without covering a face, a person, a sign or lettering. [] if none could.\n"why" = one sentence.\nJSON shape: {"use": [4, 2, 9], "top": [4], "calm": [], "why": "..."}')
     if problems: ask += '\nThe last try at this page was turned down. Fix whatever a different choice of photos can fix:\n- ' + '\n- '.join(str(p)[:300] for p in problems[:10])
     a, info = copy_writer.rolodex.ask_json(ask, [o.getvalue()], valid=ok, timeout=150)
     good = []
-    for n in a['use'][:keep]: good.append({**imgs[n - 1], 'top': a['top'].index(n) + 1 if n in a['top'] else 0})
+    for n in a['use'][:keep]: good.append({**imgs[n - 1], 'top': a['top'].index(n) + 1 if n in a['top'] else 0, 'calm': n in a['calm']})
     return good, {'model': info['model'], 'shown': len(imgs), 'used': len(good), 'top': len(a['top']), 'why': str(a.get('why') or '')[:300]}
 
 def gather_logo(F, sid, do_upload):
@@ -294,6 +307,10 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         small = next((i for i in tops if half(i)), None)
         if small and (not hero_img or hero in ('split', 'offset')): hero_img = small
         if hero_img and not big(hero_img) and hero not in ('split', 'offset'): hero = 'split'
+    if hero == 'cover' and hero_img and not hero_img.get('calm'):      # words never sit on faces or signs
+        calm = next((i for i in tops if big(i) and i.get('calm')), None)
+        if calm: hero_img = calm
+        else: hero = 'split'
     rest = [i for i in imgs if i is not hero_img and i['w'] >= GAL_MIN_W]
     about_img = next((i for i in rest if i['w'] >= ABOUT_MIN_W), None)
     gallery = [i for i in rest if i is not about_img]
@@ -306,11 +323,17 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     nav_l = {}; blocks = {}; top = ''; end = ''
     label = brief.get('label') or (lead.get('niche') or '').title()
     eyebrow = ' · '.join(x for x in [label, city] if x)
+    biz = F.get('business') or {}; rating = biz.get('rating') or lead.get('rating'); nrev = biz.get('reviews') or lead.get('reviews')
+    if c.get('show_rating') is False: rating = None      # the editor judged the owner would not want it shown
+    rt = ''
+    if rating and nrev:
+        r = float(rating); s5 = '\u2605' * 5
+        rt = f'<div class="rx-rating"><span class="rx-rating-num">{r:.1f}</span><span class="rx-stars" role="img" aria-label="{r:.1f} out of 5 stars"><i style="width:{r * 20:.0f}%" aria-hidden="true">{s5}</i><b aria-hidden="true">{s5}</b></span><span class="rx-rating-note">from {int(nrev):,} Google reviews</span></div>'
     top = (f'<section class="rx-hero h-{hero} f-{rec["hero_frame"]} p-{rec["hero_text"]} {rec["hero_height"]} {t("hero")}{" rx-has-media" if hero_img else ""}" id="top" data-sec="hero"><div class="rx-wrap rx-hero-in"><div class="rx-hero-text">'
                  + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h1 style="--k:{k}">{e(c["headline"])}</h1>'
                  + (f'<p class="rx-lead">{e(c["subhead"])}</p>' if c['subhead'] else '')
                  + '<div class="rx-actions">' + btn(one, 'cta-hero') + (btn(two, 'cta-second', 'ghost') if two else '')
-                 + '</div></div>' + (f'<figure class="rx-hero-media">{img(hero_img, True)}</figure>' if hero_img else '') + '</div></section>')
+                 + '</div>' + (rt if not c['reviews'] else '') + '</div>' + (f'<figure class="rx-hero-media">{img(hero_img, True)}</figure>' if hero_img else '') + '</div></section>')
     def offers(rows, sec, title, eyebrow, look, tone):
         plain = sum(bool(x.get('desc')) for x in rows) * 2 < len(rows)      # mostly names: small boxes, not big empty ones
         if len(rows) > 9 and look in ('cards', 'tiles'): look = 'lines'     # a real menu or price list reads as a list
@@ -333,25 +356,19 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         nav_l['gallery'] = names['photos']
         blocks['gallery'] = (f'<section class="rx-gallery g-{gal_style} {t("gallery")}" id="gallery" data-sec="gallery"><div class="rx-wrap"><div class="rx-head"><h2>{e(names["photos"])}</h2></div>'
                      f'<div class="b5-gal n{len(gallery)}">' + ''.join(f'<figure>{img(i)}</figure>' for i in gallery) + '</div></div></section>')
-    biz = F.get('business') or {}; rating = biz.get('rating') or lead.get('rating'); nrev = biz.get('reviews') or lead.get('reviews')
-    if c.get('show_rating') is False: rating = None      # the editor judged the owner would not want it shown
-    if c['reviews'] or (rating and nrev):
-        rt = ''
-        if rating and nrev:
-            r = float(rating); stars = '\u2605' * int(round(r)) + '\u2606' * (5 - int(round(r)))
-            rt = f'<div class="rx-rating"><span class="rx-rating-num">{r:.1f}</span><span class="rx-stars" aria-label="{r:.1f} out of 5 stars">{stars}</span><span class="rx-rating-note">from {int(nrev):,} Google reviews</span></div>'
+    if c['reviews']:      # with no review to read, the rating stands at the top of the page instead of in a section of its own
         q = ''.join(f'<blockquote class="rx-quote{" short" if len(x["quote"]) < 170 else ""}">\u201c{e(x["quote"])}\u201d' + (f'<cite>{e(x["who"])}</cite>' if x.get('who') else '') + '</blockquote>' for x in c['reviews'])
         blocks['proof'] = (f'<section class="rx-proof q-{rec["quotes"]} {t("proof")}" id="reviews" data-sec="proof"><div class="rx-wrap rx-proof-in">{rt}' + (f'<div class="rx-quotes">{q}</div>' if q else '') + '</div></section>')
     if phone_d or addr or hours or email:
         nav_l['contact'] = 'Contact'
         tbl = ''.join(f'<tr><th>{e(d)}</th><td>{e(t)}</td></tr>' for d, t in hours)
-        end = (f'<section class="rx-contact {t("contact")}" id="contact" data-sec="contact"><div class="rx-wrap rx-contact-in"><div class="rx-contact-main">'
+        end = (f'<section class="rx-contact {t("contact")}" id="contact" data-sec="contact"><div class="rx-wrap rx-contact-in"><div class="rx-contact-main"><div>'
                      + '<h2>Get in touch</h2>'
-                     + (f'<a class="rx-phone" data-track="phone" href="tel:+1{phone_d}">{e(phone_txt)}</a>' if phone_d else '')
+                     + (f'<a class="rx-phone" data-track="phone" href="tel:+1{phone_d}">{e(phone_txt)}</a>' if phone_d else '') + '</div><div>'
                      + ((f'<p class="rx-contact-line"><a data-track="address" href="{e(maps)}" target="_blank" rel="noopener">{e(addr)}</a></p>' if maps else f'<p class="rx-contact-line">{e(addr)}</p>') if addr else '')
                      + (f'<p class="rx-contact-line"><a data-track="email" href="mailto:{e(email)}">{e(email)}</a></p>' if email else '')
                      + '<div class="rx-actions">' + btn(one, 'cta-contact') + (btn(two, 'cta-contact-second', 'ghost') if two else '')
-                     + '</div></div>' + (f'<div class="rx-hours"><h3>Hours</h3><table>{tbl}</table></div>' if tbl else '') + '</div></section>')
+                     + '</div></div></div>' + (f'<div class="rx-hours"><h3>Hours</h3><table>{tbl}</table></div>' if tbl else '') + '</div></section>')
     soc = ''.join(f'<a data-track="link-{slug(k)}" href="{e(u)}" target="_blank" rel="noopener">{e(n)}</a>' for n, k, u in social)
     order = [b for b in st['order'] if b in blocks]
     if 'more' in blocks and 'more' not in order: order.append('more')

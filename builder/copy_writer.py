@@ -8,7 +8,7 @@ SYSTEM = """You are the editor of a new one-page website for one small local bus
 
 Think about who is coming to this page and what they need to see to choose this business. Then use the material as fully as it deserves: a business with a real menu, price list, team or story should show it; one with little to say should have a short, strong page. The numbers below are the most the page can hold, not targets.
 Answer with JSON only:
-{"headline": n,            // the line that best tells a stranger what this place is and why it is worth it. Short works best at this size (about 12 words or fewer); not just the business name
+{"headline": n,            // the line that best tells a stranger what this place is and why it is worth it. Short works best at this size (about 12 words or fewer); not just the business name. It must be a finished thought on its own, never the front half of a sentence, and say something a customer cares about
  "subhead": n or null,     // a line or two that carries the headline further
  "about": [n, ...],        // their story and what they stand for, in reading order, up to 6 lines
  "services": [{"name": n, "desc": n or null}],  // what they offer, up to 24, grouped sensibly. Lines marked OFFER already carry their price; pick every one that matters to customers when there is a real price list
@@ -20,7 +20,8 @@ Answer with JSON only:
  "missing": "anything the brief says must be shown that is not in the lines, or empty"}
 Each line can be used once. Start "about" with a line that makes sense on its own. Never put a customer's words anywhere but reviews. Leave out menus and buttons of the old site, legal text, expired offers, other companies' text, and addresses, phones, emails or hours (the page already shows those). null or [] is right when nothing fits.
 Read your page back as a stranger would. Every line has to make sense to someone who has read nothing else: no "then", "this" or "these" pointing at something that is not there, no old holiday or limited-time post, nothing the brief says to be careful with. Never say the same thing twice, also not a paragraph and a sentence from inside it.
-Where a line number is asked for "headline" or for a "name", you may give {"n": 12, "words": "pollo a la brasa"} instead, to use only some of the line: the words must stand in that line exactly so. Use it when the good part (a dish, a treatment, a short phrase) sits inside a longer line. A "name" is a label, not a sentence."""
+Where a line number is asked for "headline" or for a "name", you may give {"n": 12, "words": "pollo a la brasa"} instead, to use only some of the line: the words must stand in that line exactly so. Use it when the good part (a dish, a treatment, a short phrase) sits inside a longer line. A "name" is a label of about 6 words or fewer, not a sentence.
+Leave out filler ("we love our clients", "have a great day"), house rules, and posts about one past job dressed up as a service or a reason. Lead the offers with what customers most often come for, by their plain names; a page without its main service is wrong."""
 
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
 from rolodex import ai as rolodex
@@ -43,7 +44,7 @@ def short_headline(t, n=80):
     if len(t) <= n: return t, False
     first = sentences(t)[0]
     if len(first) <= n: return first, True
-    cut = max(first.rfind(x, 0, n) for x in (', ', '; ', ' \u2013 ', ' \u2014 ', ' - ', ': '))
+    cut = max(first.rfind(x, 0, n) for x in ('; ', ' \u2013 ', ' \u2014 ', ': '))
     return (first[:cut], True) if cut >= 18 else (first, first != t)
 
 _EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3]+')

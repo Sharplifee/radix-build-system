@@ -105,6 +105,7 @@ def make(ref, rec, flip=False, adapt=None):
     """-> style dict: {'id','ref','css','google','classes':{...},'order':[...],'native':'light|dark','flip'}"""
     rec = dict(rec); adapt = adapt or {}
     rec.update(adapt.get('adapt') or {}); rec['order'] = adapt.get('order') or rec['order']      # fitted to this business
+    if adapt.get('accent'): rec['colors'] = {**rec['colors'], 'accent': str(adapt['accent']).lower()}      # the business's own color on its buttons
     m, native = modes(rec); native = adapt.get('opens') or native
     if flip:                      # the same picked design, arranged the other way round and opening in its opposite light/dark
         for k, t in FLIP.items(): rec[k] = t[rec[k]]

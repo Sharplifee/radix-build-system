@@ -40,7 +40,7 @@ def build(ref, base, x, st, refs, seen, page):
     final = st['rec']; adapted = x.get('adapt') or {}; why = x.get('adapt_why') or {}; out = []
     snap = lambda r: {'id': r['id'], 'name': r['brand_name'], 'url': r['url'], 'found_under': r['search_label'], 'top_shot': r.get('screenshot'), 'full_shot': r.get('full_screenshot') or r.get('screenshot')}
     for key, (title, fields) in LAYERS.items():
-        src = refs.get(str((x.get('borrow') or {}).get(key))) or ref; ch = [f for f in fields if f in adapted and adapted[f] != base.get(f)]
+        src = refs.get(str((x.get('borrow') or {}).get(key))) or ref; ch = [f for f in fields if f in adapted and adapted[f] != base.get(f)] or (['colors'] if key == 'colors' and x.get('accent') and final['colors'] != borrow(base, x, page['recs'])['colors'] else [])
         turned = not ch and key != 'order' and any(final[f] != (borrow(base, x, page['recs'])).get(f) for f in fields if f not in ('colors', 'tones'))
         moved = key == 'order' and list(final['order']) != list(base['order'])
         e = {'key': key, 'title': title, 'now': say(key, final), 'from': snap(src), 'how': 'changed' if ch or moved else 'turned' if turned else 'as is', 'seen': (seen.get(str(src['id'])) or {}).get(key)}
