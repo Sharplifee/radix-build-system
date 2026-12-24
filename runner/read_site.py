@@ -153,10 +153,11 @@ def read_website(lead_id, site, browser, base):
     emails.update(a['href'][7:].split('?')[0].lower() for pg in pages for a in pg['links'] if a['href'].startswith('mailto:') and '@' in a['href'])
     hours = []
     for pg in pages:
-        for m in re.finditer(r'((?:' + DAYS + r')(?:\s*(?:-|–|to|through|&|,)\s*' + DAYS + r')?\s*:?\s*(?:closed|by appointment|\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:-|–|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?))', pg['bodyText'], re.I):
+        for m in re.finditer(r'((?:' + DAYS + r'|\bM\s?[-–]\s?(?:F|Th|Sa|Su|S)\b|weekdays|weekends|daily|every ?day)(?:\s*(?:-|–|to|through|&|,)\s*' + DAYS + r')?\s*:?\s*(?:closed|by appointment|\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:-|–|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?))', pg['bodyText'], re.I):
             s = re.sub(r'\s+', ' ', m.group(1)).strip()
             key = re.sub(r'[^a-z0-9]', '', s.lower().replace('am', '').replace('pm', ''))
             if key not in [re.sub(r'[^a-z0-9]', '', x.lower().replace('am', '').replace('pm', '')) for x in hours]:
+                s = re.sub(r'^M\s?[-–]\s?(F|Th|Sa|Su|S)\b', lambda k: 'Mon–' + {'f': 'Fri', 'th': 'Thu', 'su': 'Sun'}.get(k.group(1).lower(), 'Sat'), s, flags=re.I)      # their short form, written so a stranger reads it
                 hours.append(s)
     ld = []
     [walk_ld(pg['ld'], ld) for pg in pages]
