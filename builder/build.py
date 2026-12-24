@@ -244,23 +244,40 @@ def plain_ground(data):
     a = tuple(sorted(c[k] for c in edge)[len(edge) // 2] for k in range(3))
     return '#%02x%02x%02x' % a if min(a) > 205 and sum(all(abs(c[k] - a[k]) < 14 for k in range(3)) for c in edge) > len(edge) * .9 else None
 
-def product_photos(F, rows, sid, do_upload):
-    """A store shows its products: each one with the photo the business itself labeled with that product's name."""
-    n = lambda s: ' '.join(w for w in re.findall(r'[a-z0-9]+', str(s or '').lower()))
-    pics = [(n(i.get('alt')), i) for i in F.get('images') or [] if i.get('alt') and (i.get('w') or 0) >= 260]
-    for x in rows:
-        k = n(x['name']); hit = sorted((i for a, i in pics if len(k) > 4 and len(a) > 4 and (a == k or a.startswith(k + ' ') and len(a) < len(k) + 14 or k.startswith(a + ' ') and len(a) > len(k) * .55)), key=lambda i: -(i.get('w') or 0))
-        for i in hit[:3]:
+def label_match(F, names, what):
+    """{name number: [pictures]}: which of the business's photos it labeled itself (description or file name) as showing exactly this product or person."""
+    pics = [i for i in F.get('images') or [] if i.get('src') and i.get('kind') != 'logo' and not re.search(r'(?i)icon[_-]|logo', i['src'])][:90]
+    if not names or not pics: return {}
+    lab = lambda i: (i.get('alt') or '(no description)') + ' | file: ' + urllib.parse.unquote(i['src'].split('?')[0].rsplit('/', 1)[-1])[:80]
+    ok = lambda a: isinstance(a.get('match'), dict) and all(str(k).isdigit() and int(k) < len(names) and isinstance(v, list) and all(isinstance(n, int) and 0 <= n < len(pics) for n in v) for k, v in a['match'].items())
+    try:
+        a, _ = copy_writer.rolodex.ask_json(f'A business labeled its own photos. For each {what}, list the photos whose label clearly says it shows that exact {what}, best first, up to 4: a plain picture of only that {what} before a scene. '
+            f'If a label could be about someone or something else on the list (a shared first name, another flavor, an article about a topic), leave it out. A wrong photo is much worse than none.\n\n{what.upper()}S\n' + '\n'.join(f'{n}: {x}' for n, x in enumerate(names)) +
+            '\n\nPHOTO LABELS\n' + '\n'.join(f'{n}: {lab(i)}' for n, i in enumerate(pics)) + '\n\nJSON shape: {"match": {"0": [12, 4], "3": [7]}}', valid=ok, timeout=120)
+        return {int(k): [pics[n] for n in v] for k, v in a['match'].items()}
+    except Exception: return {}
+
+def bigger(src):
+    return re.sub(r'([?&]width=)\d+', r'\g<1>900', src) if '/cdn/shop/' in src else src      # the store's own full picture, not its thumbnail
+
+def labeled_photos(F, rows, sid, do_upload, what, need):
+    m = label_match(F, [x['name'] for x in rows], what); used = set()
+    for n, x in enumerate(rows):
+        for i in m.get(n, []):
             try:
-                src = 'stored:' + i['stored'] if i.get('stored') else i['src']; b, _ = fetch(src); data, w, h = prepare_image(b, 700)
-                if not data: continue
-                url = upload(f'{sid}/p-{hashlib.sha1(data).hexdigest()[:10]}.webp', data, 'image/webp') if do_upload else i['src']
-                x['img'] = {'url': url, 'src': i['src'], 'w': w, 'h': h, 'alt': x['name'], 'ground': plain_ground(data)}; break
+                b, _ = fetch(bigger(i['src'])); data, w, h = prepare_image(b, 900)
+                if not data:      # a cut-out product with a see-through background still shows the product
+                    from PIL import Image
+                    im = Image.open(io.BytesIO(b)).convert('RGBA'); g = Image.new('RGB', im.size, '#f6f6f6'); g.paste(im, mask=im.getchannel('A')); im = g; im.thumbnail((900, 900)); w, h = im.size; o = io.BytesIO(); im.save(o, 'WEBP', quality=82); data = o.getvalue()
+                k = hashlib.sha1(data).hexdigest()[:10]
+                if w < 240 or h < 240 or k in used: continue
+                used.add(k); url = upload(f'{sid}/p-{k}.webp', data, 'image/webp') if do_upload else i['src']
+                x['img'] = {'url': url, 'src': i['src'], 'w': w, 'h': h, 'alt': x['name'], 'ground': plain_ground(data) if what == 'product' else None, 'ahash': ahash(data)}; break
             except Exception: continue
-    with_ = sum(bool(x.get('img')) for x in rows)
-    if with_ < 3 or with_ * 2 < len(rows):
+    n = sum(bool(x.get('img')) for x in rows)
+    if n < need or n * 2 < len(rows):
         for x in rows: x.pop('img', None)
-    return with_
+    return sum(bool(x.get('img')) for x in rows)
 
 # ---------- page ----------
 def google_listing(F):
@@ -356,7 +373,15 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     about_img = next((i for i in rest if i['w'] >= ABOUT_MIN_W), None)
     gallery = [i for i in rest if i is not about_img]
     gallery = gallery[:next((n for n in (12, 9, 6, 4, 3, 2) if len(gallery) >= n), 0)]
+    if rec['gallery'] in ('wide', 'mosaic'):      # the big places go to wide, sharp photos
+        gallery.sort(key=lambda i: not (i['w'] >= 1150 and i['w'] >= i['h'] * 1.2))
     gal_style = rec['gallery'] if len(gallery) in (3, 6, 9, 12) and not (rec['gallery'] == 'wide' and len(gallery) > 6) else 'grid'
+    need_big = {'wide': 2 if len(gallery) > 3 else 1, 'mosaic': 1, 'collage': 0}.get(gal_style, 0)
+    if any(i['w'] < 1150 or i['w'] < i['h'] * 1.05 for i in gallery[:need_big]): gal_style = 'grid'
+    if gal_style == 'wide' and len(gallery) > 3: gallery.insert(3, gallery.pop(1))
+    about_look = rec['about']
+    if about_look in ('centered', 'columns') and about_img and not (about_img['w'] >= 1150 and about_img['w'] >= about_img['h'] * 1.2):
+        about_look = 'media-right'
     k = 1 if len(c['headline']) <= 20 else .88 if len(c['headline']) <= 32 else .7 if len(c['headline']) <= 50 else .52
     t = lambda b: 't-' + tones[b]
     def img(i, eager=False):
@@ -384,7 +409,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         shown = any(x.get('img') for x in rows)
         if shown: rows, look, plain = sorted(rows, key=lambda x: not x.get('img')), 'shop', False
         price = lambda x: f'<span class="rx-price">{e(x["price"])}</span>' if x.get('price') else ''
-        cards = ''.join('<article class="rx-svc">' + (f'<figure class="rx-prod">{img(x["img"])}</figure>' if x.get('img') else '') + f'<h3{" class=has-price" if x.get("price") else ""}><span>{e(x["name"])}</span>{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
+        cards = ''.join('<article class="rx-svc">' + (f'<figure class="rx-prod">{img(x["img"])}</figure>' if x.get('img') else '') + f'<h3{" class=has-price" if x.get("price") else ""}><span>{e(x["name"]).replace("/", "/<wbr>")}</span>{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
         return (f'<section class="rx-services s-{look} t-{tone}" id="{sec}" data-sec="{sec}"><div class="rx-wrap"><div class="rx-head">' + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h2>{e(title)}</h2></div><div class="rx-svc-grid{" b5-plain" if plain else ""}">{cards}</div></div></section>')
     if c['services']:
         nav_l['services'] = names['offer']
@@ -392,15 +417,16 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     ticks = ('<ul class="b5-ticks">' + ''.join(f'<li>{e(h)}</li>' for h in c['highlights']) + '</ul>') if c['highlights'] else ''
     if c['about'] or ticks:
         nav_l['about'] = names['about']
-        blocks['about'] = (f'<section class="rx-about a-{rec["about"]} {t("about")}{" rx-has-media" if about_img else ""}" id="about" data-sec="about"><div class="rx-wrap rx-about-in"><div class="rx-about-text">'
+        blocks['about'] = (f'<section class="rx-about a-{about_look} {t("about")}{" rx-has-media" if about_img else ""}" id="about" data-sec="about"><div class="rx-wrap rx-about-in"><div class="rx-about-text">'
                      f'<p class="rx-eyebrow">{e(name)}</p><h2>{e(names["about"] if names["about"] != "About" else "About " + name)}</h2><div class="b5-txt">' + ''.join(f'<p>{e(x)}</p>' for x in c['about']) + f'{ticks}</div></div>'
                      + (f'<figure class="rx-about-media">{img(about_img)}</figure>' if about_img else '') + '</div></section>')
     if c.get('more'):
         nav_l['more'] = c['more']['title']
         blocks['more'] = offers(c['more']['items'], 'more', c['more']['title'], '', 'lines' if rec['services'] != 'lines' else 'columns', 'base')
     if c.get('people'):
+        if any(p.get('img') for p in c['people'][1:]): c['people'].sort(key=lambda p: not p.get('img'))
         nav_l['people'] = 'Meet the team' if len(c['people']) > 1 else 'Meet ' + c['people'][0]['name'].split()[0]
-        cards = ''.join(f'<article class="rx-person"><h3>{e(p["name"])}</h3>' + (f'<p class="rx-role">{e(p["role"])}</p>' if p['role'] else '') + (f'<p>{e(p["desc"])}</p>' if p['desc'] else '') + '</article>' for p in c['people'])
+        cards = ''.join('<article class="rx-person">' + (f'<figure>{img(p["img"])}</figure>' if p.get('img') else '') + f'<h3>{e(p["name"])}</h3>' + (f'<p class="rx-role">{e(p["role"])}</p>' if p['role'] else '') + (f'<p>{e(p["desc"])}</p>' if p['desc'] else '') + '</article>' for p in c['people'])
         blocks['people'] = f'<section class="rx-people t-base" id="people" data-sec="people"><div class="rx-wrap"><div class="rx-head"><h2>{e(nav_l["people"])}</h2></div><div class="rx-ppl">{cards}</div></div></section>'
         if re.search(r'(?i)team|people|staff|attorney|meet', names['photos']): names = {**names, 'photos': 'Photos'}
     if gallery:
@@ -427,7 +453,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     parts = [top] + [blocks[b] for b in order] + [end]
     navhtml = ''.join(f'<a data-track="nav-{n}" href="#{n}">{e(nav_l[n])}</a>' for n in [*order, 'contact'] if n in nav_l)
     wide = bool(logo) and logo_ratio(logo) >= 1.55      # a wide logo already spells the name out
-    logo_html = f'<img class="rx-logo{" wide" if wide else ""}" src="{e(logo)}" data-orig="{e(logo_orig or logo)}" alt="">' if logo else ''
+    logo_html = f'<img class="rx-logo{" wide" if wide else ""}" src="{e(logo)}" data-orig="{e(logo_orig or logo)}" alt="{e(name) if wide else ""}">' if logo else ''
     gcss = st['google']
     tracker = open(os.path.join(ROOT, 'tracker', 'tracker.js')).read().replace('</', '<\\/')
     desc = c['subhead'] or F.get('description') or ''
@@ -439,7 +465,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
             f'<script>{THEME_JS % st["native"]}</script>'
             + (f'<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{e(gcss)}">' if gcss else '')
             + f'<style>\n{st["css"]}</style></head><body class="{st["body"]}">'
-            f'<header class="rx-header {t("hero")}" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}<span class="b5-name{" rx-sr" if wide else ""}">{e(name)}</span></a>'
+            f'<header class="rx-header {t("hero")}" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}{'' if wide else f'<span class="b5-name">{e(name)}</span>'}</a>'
             f'<nav class="rx-nav">{navhtml}</nav><button class="rx-theme" id="rxTheme" type="button" data-track="theme-switch" aria-label="Switch light and dark">{THEME_ICON}</button>'
             + btn({**one, 'label': one['short']}, 'cta-top') + '</div></header><main>'
             + ''.join(parts) +
@@ -501,7 +527,11 @@ def main():
         t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); imgs, detail['photo_pick'] = choose_photos(imgs, name, F['brief'], problems=problems); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
         detail['images'] = len(imgs); detail['logo'] = bool(logo); detail['image_seconds'] = round(time.time() - t1, 1)
         t1 = time.time(); c, info = copy_writer.write(F, a.version, C, seen(os.environ.get('RX_FIRST') or ''), problems, len(imgs)); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
-        detail['products'] = product_photos(F, c['services'], sid, not a.no_upload)
+        if sum(bool(x.get('price')) for x in c['services']) >= 3 and (F.get('store') or F['brief']['action']['do'] == 'shop'): detail['products'] = labeled_photos(F, c['services'], sid, not a.no_upload, 'product', 3)
+        if c.get('people'):
+            detail['people_photos'] = labeled_photos(F, c['people'], sid, not a.no_upload, 'person', 1); faces = [p['img']['ahash'] for p in c['people'] if p.get('img')]
+            left = [i for i in imgs if not any(bin(i['ahash'] ^ x).count('1') <= 20 for x in faces)]      # a portrait shown with its name is not shown again among the photos
+            if any(i.get('top') for i in left) or not any(i.get('top') for i in imgs): imgs = left
         page = render_design(F, st, c, imgs, logo, sid, logo_orig)
         probs = final_check(page, F, sid, C)
         if probs: raise RuntimeError('facts check failed: ' + '; '.join(probs[:5]))

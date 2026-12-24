@@ -51,9 +51,8 @@ def links_of(f):
         h = host(l['href'])
         if not h or h == own or l['href'] in seen or re.search(r'(^|\.)(facebook|instagram|twitter|x|tiktok|linkedin|youtube|pinterest|yelp|wix|squarespace|godaddy|weebly)\.com$', h): continue
         seen.add(l['href']); out.append(l)
-    if any(re.search(r'/(cart|collections|products)\b', l['href']) for l in f.get('links') or []):      # their online store stays where it is: the new page leads into it
-        for l in f.get('links') or []:
-            if host(l['href']) == own and re.search(r'/collections/[\w-]+/?$|/(shop|store|collections)/?$', l['href'].split('?')[0]) and l['href'] not in seen: seen.add(l['href']); out.insert(0, {**l, 't': (l.get('t') or 'Shop') + ' (their online store)'})
+    for l in reversed(f.get('store') or []):      # an online store keeps running where it is, so the new page leads into it
+        if l['href'] not in seen: seen.add(l['href']); out.insert(0, {'href': l['href'], 't': (l.get('t') or 'Shop') + ' (their own online store)'})
     return out[:40]
 
 

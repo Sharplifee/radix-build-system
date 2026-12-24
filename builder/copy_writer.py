@@ -94,10 +94,10 @@ def lines(F, full=False):
     out, where = out[:700], where[:700]
     return (out, where, offers) if full else out
 
-def numbered(L, where, offers, limit=60000):
+def numbered(L, where, offers, limit=60000, under=None):
     """The lines with their numbers, grouped by page. If there is too much, every page keeps a fair share instead of the last ones being lost."""
     groups = {}
-    for i, t in enumerate(L): groups.setdefault(where[i], []).append(f'{i}: {t}' + (f"  [price {offers[i]['price']}]" if (offers.get(i) or {}).get('price') else ''))
+    for i, t in enumerate(L): groups.setdefault(where[i], []).append(f'{i}: {t}' + (f"  [price {offers[i]['price']}]" if (offers.get(i) or {}).get('price') else '') + (f"  [right under it on their page: {under[t]}]" if under and under.get(t) and where[i] != 'OFFER' else ''))
     share = limit
     size = lambda s: sum(min(s, sum(len(x) + 1 for x in g)) for g in groups.values())
     while size(share) > limit and share > 400: share = int(share * .8)
@@ -159,6 +159,7 @@ def assemble(pick, L, offers=None):
         else: used.add(n); t = L[n] if review else fresh(L[n])
         if t: shown.append(t)
         return t
+    known = {norm(x['name']): x['price'] for x in offers.values() if x.get('price')}
     def rows(items, most):
         got = []
         for x in (items or [])[:most]:
@@ -166,7 +167,11 @@ def assemble(pick, L, offers=None):
             nm = get(x.get('name')); price = (offers.get(num(x.get('name'))) or {}).get('price') if not isinstance(x.get('name'), dict) else None
             m = re.search(r'\s*[-\u2013|:]?\s*(\$\s?\d[\d,]*(?:\.\d\d)?)$', nm or '')
             if m and m.start() > 2: nm, price = nm[:m.start()].rstrip(' -\u2013|:'), price or m.group(1)      # a price always stands in the same place
-            if nm and len(nm) <= 90: got.append({'name': no_emoji(nm), 'desc': no_emoji(get(x.get('desc'))), 'price': price})
+            ds = get(x.get('desc')) if nm else ''; m = re.search(r'\$\s?\d[\d,]*(?:\.\d\d)?', ds)
+            if m and len(ds) <= 60: price = price or m.group(0); ds = (ds[:m.start()] + ds[m.end():]).strip(' -\u2013|:')
+            price = price or known.get(norm(nm))
+            if ds and norm(ds) in norm(nm): ds = ''
+            if nm and len(nm) <= 90: got.append({'name': no_emoji(nm), 'desc': no_emoji(ds), 'price': price})
         return [x for x in got if x['name']]
     c = {'headline': get(pick.get('headline')), 'subhead': get(pick.get('subhead')), 'about': [x for x in (no_emoji(get(n)) for n in (pick.get('about') or [])[:6]) if x],
          'services': rows(pick.get('services'), 24), 'highlights': [x for x in (no_emoji(get(n)) for n in (pick.get('highlights') or [])[:6]) if x], 'reviews': [], 'more': None, 'show_rating': pick.get('show_rating')}
@@ -217,7 +222,7 @@ def write(F, version, C, other=None, problems=None, photos=0):
     if other: ask += ('\nThis is the second of two versions the owner will compare. The first one opens with: "' + str(other.get('headline')) + '" / "' + str(other.get('subhead') or '') +
                       '". If their words allow it, lead this one from a different angle that is just as true to them. Do not settle for a weaker page to be different.\n')
     if problems: ask += '\nThe last try at this page was turned down. Fix whatever your choices can fix:\n- ' + '\n- '.join(str(p)[:300] for p in problems[:10]) + '\n'
-    ask += '\nSOURCE LINES' + numbered(L, where, offers)
+    ask += '\nSOURCE LINES' + numbered(L, where, offers, under={re.sub(r'\s+', ' ', a).strip(): b for p in F.get('pages') or [] for a, b in p.get('under') or []})
     good = lambda d: 0 < len(assemble(d, L, offers)['headline']) <= 95
     d, info = rolodex.ask_json(ask, valid=good, timeout=200, best=True)      # nobody free to answer: the build is tried again later, never filled in by rule
     # the editor reads its own page once before anyone else does

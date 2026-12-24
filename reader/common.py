@@ -4,7 +4,7 @@ import os, re, json, time, urllib.request, urllib.parse
 U = os.environ.get('SUPABASE_URL', '').rstrip('/')
 K = os.environ.get('SUPABASE_SERVICE_KEY', '')
 H = {'apikey': K, 'Authorization': 'Bearer ' + K}
-READER_VERSION = '2026-12-23.2'
+READER_VERSION = '2026-12-23.3'
 UA_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 UA_PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
 

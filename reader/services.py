@@ -51,6 +51,9 @@ def from_priced(lines, url):
         name = re.sub(r'\.{2,}|…', ' ', name).strip()
         lead = re.search(r'(?i)\b(starting at|starts at|starting from|from|as low as)\W*$', t[:m.start()])      # "Starting at $200" is not "$200"
         name = clean(re.sub(r'\s*\b(starting at|starts at|starting from|from|as low as|only)\W*$', '', name, flags=re.I))
+        name = re.sub(r'^(?:Add|Quick view|Buy)\s+(?=[A-Z0-9])', '', name)      # the button beside the product, not its name
+        name = re.sub(r'^(.{3,60}?)\s+\1$', r'\1', name)
+        if re.search(r'(?i)\b(free )?shipping\b', name): continue
         if good_name(name):
             out.append({'name': name, 'price': (lead.group(1) + ' ' if lead else '') + clean(m.group(0)), 'source': url})
     return out
@@ -83,4 +86,4 @@ def extract(pages, ld_items=None):
             best[k] = it
     res = list(best.values())
     res.sort(key=lambda x: x['price'] is None)
-    return res[:30]
+    return res[:60]

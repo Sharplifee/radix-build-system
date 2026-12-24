@@ -133,3 +133,6 @@ body.rx{margin:0;background:var(--rx-bg);color:var(--rx-text);font-family:var(--
 @media(max-width:860px){.s-shop .rx-svc-grid{grid-template-columns:1fr 1fr}}
 .rx .s-shop .rx-prod{margin:0 0 14px}.rx .s-shop h3{font-family:var(--rx-font-body);font-weight:600;font-stretch:normal;text-transform:none}
 @media(max-width:860px){.rx .g-wide .b5-gal figure:last-child:not(:nth-child(2)):not(:nth-child(4)){grid-column:auto;aspect-ratio:4/3}}
+.rx-person figure{margin:0 0 18px;aspect-ratio:4/4.6;border-radius:var(--rx-r);overflow:hidden;background:var(--rx-surface)}.rx-person figure img{width:100%;height:100%;object-fit:cover;object-position:50% 12%}.rx-person:has(figure){border-top:0;padding-top:0}
+@media(min-width:861px){.rx-ppl:has(figure){grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}}
+@media(max-width:860px){.rx-ppl:has(figure){grid-template-columns:1fr 1fr;gap:26px 14px}.rx-ppl:has(figure) .rx-person p{font-size:15px}}

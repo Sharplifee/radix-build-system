@@ -37,6 +37,7 @@ JS_PAGE = r"""() => {
  const heads=[...document.querySelectorAll('h1,h2,h3')].filter(vis).map(e=>({l:e.tagName.toLowerCase(),t:T(e.innerText)})).filter(h=>h.t&&h.t.length<200).slice(0,60);
  const text=uniq([...document.querySelectorAll('p,li,blockquote,td,address,figcaption')].filter(vis).map(e=>T(e.innerText)).filter(t=>t.length>=30&&t.length<3000)).slice(0,220);
  const lis=uniq([...document.querySelectorAll('main li, section li, article li, .menu-item, [class*=service] h4, [class*=service] h3')].filter(vis).filter(e=>!e.closest('nav,header,footer')).map(e=>T(e.innerText)).filter(t=>t.length>=3&&t.length<=60)).slice(0,80);
+ const under=[...document.querySelectorAll('h2,h3,h4,h5,h6')].filter(vis).map(e=>{const n=T(e.innerText);let x=e.nextElementSibling;if(!x&&e.parentElement)x=e.parentElement.nextElementSibling;return [n,x?T(x.innerText):'']}).filter(p=>p[0].length>=3&&p[0].length<=60&&p[1].length>=2&&p[1].length<=70).slice(0,60);
  const priced=uniq([...document.querySelectorAll('li,p,tr,div,span,h3,h4,dt,dd')].filter(e=>e.children.length<=6).map(e=>T(e.innerText)).filter(t=>/\$\s?\d/.test(t)&&t.length<=140)).slice(0,80);
  const imgs=[...document.images].filter(i=>i.currentSrc||i.src).map(i=>({src:i.currentSrc||i.src,alt:T(i.alt),w:i.naturalWidth,h:i.naturalHeight,cls:(i.className||'')+' '+(i.id||''),inHeader:!!i.closest('header,nav,[class*=header],[class*=logo],[id*=logo]')})).filter(i=>!/^data:/.test(i.src)).slice(0,80);
  const bgs=uniq([...document.querySelectorAll('section,div,header')].slice(0,400).map(e=>{const m=/url\(["']?(.*?)["']?\)/.exec(getComputedStyle(e).backgroundImage||'');return m&&!/^data:/.test(m[1])?new URL(m[1],location.href).href:null}).filter(Boolean)).slice(0,12);
@@ -48,7 +49,7 @@ JS_PAGE = r"""() => {
  const meta=n=>{const e=document.querySelector(`meta[name="${n}"],meta[property="${n}"]`);return e?T(e.content):null};
  const ld=[...document.querySelectorAll('script[type="application/ld+json"]')].map(s=>{try{return JSON.parse(s.textContent)}catch(e){return null}}).filter(Boolean).slice(0,8);
  const icon=(document.querySelector('link[rel~="icon"],link[rel="apple-touch-icon"]')||{}).href||null;
- return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,lis,priced,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body?document.body.innerText:'').slice(0,30000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
+ return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,lis:uniq([...lis,...under.flat()]),under,priced,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body?document.body.innerText:'').slice(0,30000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
 }"""
 DAYS = r'(mon|tue|wed|thu|fri|sat|sun)[a-z]*'
 LEAD_COLS = 'source,id,name,niche,city,address,phone,website,maps_url,rating,reviews,site_kind,presence,alive,social,profile,screenshot_path,source'
@@ -219,8 +220,10 @@ def read_website(lead_id, site, browser, base):
         'copyright_year': max(years) if years else None, 'logo': logo, 'icon': home['icon'], 'og_image': home['ogImage'], 'brand': home['css'],
         'phones': [p for p, _ in phones.most_common(4)], 'emails': [e for e, _ in emails.most_common(4)],
         'hours_found': hours[:14] or ld_hours(ld), 'structured_data': ld[:4], 'social': social, 'tools': tools,
-        'pages': [{'url': pg['url'], 'title': pg['title'], 'headings': pg['heads'], 'text': pg['text'], 'short': list(dict.fromkeys(pg['lis'] + pg['priced']))[:120]} for pg in pages],
+        'pages': [{'url': pg['url'], 'title': pg['title'], 'headings': pg['heads'], 'text': pg['text'], 'short': list(dict.fromkeys(pg['lis'] + pg['priced']))[:160], 'under': pg.get('under') or []} for pg in pages],
         'links': [{'href': u, 't': t} for u, t in {a['href']: a['t'] for pg in reversed(pages) for a in reversed(pg['links']) if a['href'].startswith('http') and host(a['href']) != h0}.items()][:80],
+        'store': [{'href': u, 't': t} for u, t in {a['href'].split('?')[0].split('#')[0]: a['t'] for pg in reversed(pages) for a in reversed(pg['links']) if host(a['href']) == h0 and re.search(r'/(collections/[\w-]+|collections|shop|store)/?$', a['href'].split('?')[0].split('#')[0])}.items()][:12]
+                 if any(host(a['href']) == h0 and re.search(r'/(cart|products?/[\w-]+)', a['href']) for pg in pages for a in pg['links']) else [],
         'images': sorted_imgs, 'best_image': best, 'image_counts': counts, 'images_dropped': dropped,
         'background_images': sorted({b for pg in pages for b in pg['bgs']})[:12],
         'about_text': about[:8], 'services': extract_services(pages, ld), 'thin': thin_check(pages), 'ld_address': ld_addr,
