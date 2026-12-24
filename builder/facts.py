@@ -39,6 +39,12 @@ def corpus(F):
     parts += F.get('emails') or []
     parts += F.get('nav') or []
     parts += [i.get('alt') for i in F.get('images') or []]
+    # their Google rating and review count, written the way the page shows them (a real fact, not an invented number)
+    biz = F.get('business') or {}; rating = biz.get('rating') or lead.get('rating'); nrev = biz.get('reviews') or lead.get('reviews')
+    try:
+        if rating and nrev: parts.append(f'{float(rating):.1f} from {int(nrev):,} google reviews stars {int(nrev)}')
+    except (TypeError, ValueError):
+        pass
     try:
         parts.append(json.dumps(F.get('structured_data') or [], ensure_ascii=False))
     except Exception:

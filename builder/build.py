@@ -379,7 +379,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
             f'<script>{SWITCH_JS}</script><script data-site="{e(sid)}">{tracker}</script></body></html>')
 
 REQUIRED = ['id="rxTheme"', 'data-sec="', 'data-track="']
-NOTICE = re.compile(r'data-rx-notice|this site (uses|records|tracks)|we (track|record|measure)|cookie|consent|being (tracked|recorded|measured)|privacy notice', re.I)
+from checker.rules import NOTICE_RX as NOTICE   # one rule for both: a bakery selling cookies is not a cookie banner
 
 def final_check(page, F, sid, C):
     probs = [f'missing {r}' for r in REQUIRED if r not in page]
