@@ -211,7 +211,8 @@ class Facts:
 # ---------- the browser part ----------
 SCROLL_JS = """async () => { document.documentElement.style.scrollBehavior = 'auto'; document.querySelectorAll('img[loading=lazy]').forEach(i => { i.loading = 'eager'; }); const h = document.documentElement.scrollHeight; for (let y = 0; y < h; y += 700) { scrollTo(0, y); await new Promise(r => setTimeout(r, 50)); }
   scrollTo(0, 0); await Promise.race([Promise.all([...document.images].filter(i => !i.complete).map(i => new Promise(r => { i.onload = i.onerror = r; }))), new Promise(r => setTimeout(r, 9000))]);
-  await new Promise(r => setTimeout(r, 250)); }"""
+  await Promise.race([Promise.all([...document.images].map(i => i.decode().catch(() => 0))), new Promise(r => setTimeout(r, 8000))]);   // a photo still being unpacked is not an empty box
+  await new Promise(r => setTimeout(r, 400)); }"""
 
 DIFF_JS = """async ([a, b]) => {
   const load = s => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = s; });

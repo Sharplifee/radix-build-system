@@ -28,6 +28,7 @@ Answer as JSON:
 "action": the ONE thing a customer of this business most needs to do: {{"do": one of {actions}, "link": link number or null, "label": button words, 1 to 3 words}}. book, order, quote and shop need a link number that really does that. If they take bookings or orders online, that usually beats a phone call; for urgent or custom work a call usually wins. Decide for this business.
 "second": the next most useful thing, same shape, or null.
 "email": number of the email customers should use, or null (never a web designer's, a platform's or a privacy address).
+"address": their current street address, copied exactly from their own words, ONLY when their own site shows they have moved and the address given above is the old one. Otherwise null.
 "hours": numbers of the hour lines that together give the normal opening hours, in order, one source only. If lines disagree and nothing shows which is right, [].
 "names": what to call these parts on THIS business's page, 1 to 3 plain words each, no claims: {{"offer": e.g. Menu, Services, Treatments, Classes, Practice areas, "photos": e.g. Our work, The shop, Photos, "about": e.g. About, Our story, Meet Dana}}.
 "must_show": up to 8 things found here that a customer or the owner would miss if the page left them out (named services with prices, a team, financing, awards, areas served, a guarantee, years in business...). Name each one concretely.
@@ -50,6 +51,9 @@ def links_of(f):
         h = host(l['href'])
         if not h or h == own or l['href'] in seen or re.search(r'(^|\.)(facebook|instagram|twitter|x|tiktok|linkedin|youtube|pinterest|yelp|wix|squarespace|godaddy|weebly)\.com$', h): continue
         seen.add(l['href']); out.append(l)
+    if any(re.search(r'/(cart|collections|products)\b', l['href']) for l in f.get('links') or []):      # their online store stays where it is: the new page leads into it
+        for l in f.get('links') or []:
+            if host(l['href']) == own and re.search(r'/collections/[\w-]+/?$|/(shop|store|collections)/?$', l['href'].split('?')[0]) and l['href'] not in seen: seen.add(l['href']); out.insert(0, {**l, 't': (l.get('t') or 'Shop') + ' (their online store)'})
     return out[:40]
 
 
@@ -87,6 +91,8 @@ def brief(f, chain=None, bodies=None, shot=None):
         if d.get(k): d[k] = {'do': d[k]['do'], 'url': lk[d[k]['link']]['href'] if d[k].get('link') is not None else None, 'label': name(d[k].get('label'), None)}
     d['email'] = f['emails'][d['email']] if d.get('email') is not None else None
     d['hours'] = [f['hours_found'][h] for h in d.get('hours') or []]
+    ad = re.sub(r'\s+', ' ', str(d.get('address') or '')).strip(' .'); said = re.sub(r'[\W_]+', ' ', material(f, chain, bodies, 200000).lower())
+    d['address'] = ad if re.match(r'\d+ ', ad) and len(ad) < 140 and re.sub(r'[\W_]+', ' ', ad.lower()).strip() in said else None
     n = d['names']; d['names'] = {'offer': name(n.get('offer'), 'Services'), 'photos': name(n.get('photos'), 'Photos'), 'about': name(n.get('about'), 'About')}
     for k in ('known_for', 'must_show', 'careful'): d[k] = [str(x)[:200] for x in d.get(k) or []][:8]
     d['type'] = str(d['type']).strip().lower()[:40]; d['label'] = str(d.get('label') or d['type'].title()).strip()[:40]; d['by'] = info['model']

@@ -384,6 +384,8 @@ def read(lead_id, browser):
     f['brief'] = None; bodies = f.pop('_bodies', None) or base.pop('_bodies', None)
     if not skip['skip']:
         br = understand(f, chain, bodies, shots.get('desktop')); f['brief'] = br
+        if br.get('address'):      # they moved: the old address, and the map pin that goes with it, are not shown
+            f['old_address'] = f['lead'].get('address') or biz.get('address'); f['lead']['address'] = biz['address'] = br['address']; biz.pop('maps_url', None); f['social'].pop('google listing', None)
         biz['type_read'], biz['type_read_by'] = br['type'], br['by']; chain['is_chain'] = br['kind'] in ('chain', 'large'); chain['why'] = br.get('kind_why')
         if chain['is_chain'] and not roster: skip = f['skip'] = {'skip': True, 'reason': 'chain or franchise' if br['kind'] == 'chain' else 'big company'}
         log(lead_id, 'brief', True, {k: br.get(k) for k in ('type', 'kind', 'kind_why', 'open', 'buildable', 'why_not', 'action', 'must_show', 'careful', 'by')})

@@ -69,6 +69,8 @@ def fit(c, bg, need):
         if contrast(hexc(tuple(v * 255 for v in colorsys.hls_to_rgb(h, l, s))), bg) >= need: break
         l = min(1, max(0, l + step))
     return hexc(tuple(v * 255 for v in colorsys.hls_to_rgb(h, l, s)))
+def saturation(h):
+    r = [v / 255 for v in rgb(h)]; return max(r) - min(r)
 def ink(bg): return max(('#0b0b0b', '#ffffff'), key=lambda x: contrast(x, bg))
 
 
@@ -106,6 +108,14 @@ def make(ref, rec, flip=False, adapt=None):
     rec = dict(rec); adapt = adapt or {}
     rec.update(adapt.get('adapt') or {}); rec['order'] = adapt.get('order') or rec['order']      # fitted to this business
     if adapt.get('accent'): rec['colors'] = {**rec['colors'], 'accent': str(adapt['accent']).lower()}      # the business's own color on its buttons
+    if adapt.get('deep') and contrast(str(adapt['deep']), '#ffffff') >= 5:      # and its own shade on the big dark areas, never another company's green
+        c, d = dict(rec['colors']), str(adapt['deep']).lower(); own = c['accent'] if adapt.get('accent') else None
+        for k in ('bg', 'alt', 'inverse', 'band'):
+            if c.get(k) and dark(c[k]): c[k] = d if k != 'alt' else mix(d, '#ffffff', .07)
+            elif c.get(k) and k in ('alt', 'band') and saturation(c[k]) > .06: c[k] = mix('#ffffff', d, .07) if k == 'alt' else (own or d)
+        if dark(c['text']): c['text'] = mix(d, '#000000', .45)
+        if not dark(c['bg']) and not dark(c['inverse']): c['inverse'] = d
+        rec['colors'] = c
     m, native = modes(rec); native = adapt.get('opens') or native
     if flip:                      # the same picked design, arranged the other way round and opening in its opposite light/dark
         for k, t in FLIP.items(): rec[k] = t[rec[k]]

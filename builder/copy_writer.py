@@ -14,11 +14,13 @@ Answer with JSON only:
  "services": [{"name": n, "desc": n or null}],  // what they offer, up to 24, grouped sensibly. Lines marked OFFER already carry their price; pick every one that matters to customers when there is a real price list
  "highlights": [n, ...],   // concrete reasons to choose them, up to 6
  "reviews": [{"quote": n, "who": n or null}],   // real customers talking, up to 6. The page shows the whole review
- "more": {"title": "1 to 3 plain words", "items": [{"name": n, "desc": n or null}]} or null,   // one more part only if this business has something customers want that fits nowhere above: its team, common questions, how it works, areas served, financing, policies. Up to 10 items
+ "people": [{"name": n, "role": n or null, "desc": n or null}],   // the people customers would meet, up to 10, each once with a full name; "role" is their job title. Never put people in services or more
+ "legal": [n, ...],   // up to 4 lines a regulated business must show (registration or license statements, required disclosures, trademark notices, attorney advertising). Shown small at the bottom
+ "more": {"title": "1 to 3 plain words", "items": [{"name": n, "desc": n or null}]} or null,   // one more part only if this business has something customers want that fits nowhere above: common questions, how it works, areas served, financing, policies. Up to 10 items
  "customer_lines": [n, ...],   // every line you chose or considered that is a customer talking, not the business
  "show_rating": true|false,    // would the owner be glad to have the Google rating in the brief shown large on their page?
  "missing": "anything the brief says must be shown that is not in the lines, or empty"}
-Each line can be used once. Start "about" with a line that makes sense on its own. Never put a customer's words anywhere but reviews. Leave out menus and buttons of the old site, legal text, expired offers, other companies' text, and addresses, phones, emails or hours (the page already shows those). null or [] is right when nothing fits.
+Each line can be used once. Start "about" with a line that makes sense on its own. Never put a customer's words anywhere but reviews. "services" holds only things a customer can hire them for or buy: no people, books, steps, questions or customer types. Keep one kind of thing in "more". Leave out menus and buttons of the old site, legal text (except in "legal"), expired offers, other companies' text, and addresses, phones, emails or hours (the page already shows those). null or [] is right when nothing fits.
 Read your page back as a stranger would. Every line has to make sense to someone who has read nothing else: no "then", "this" or "these" pointing at something that is not there, no old holiday or limited-time post, nothing the brief says to be careful with. Never say the same thing twice, also not a paragraph and a sentence from inside it.
 Where a line number is asked for "headline" or for a "name", you may give {"n": 12, "words": "pollo a la brasa"} instead, to use only some of the line: the words must stand in that line exactly so. Use it when the good part (a dish, a treatment, a short phrase) sits inside a longer line. A "name" is a label of about 6 words or fewer, not a sentence.
 Leave out filler ("we love our clients", "have a great day"), house rules, and posts about one past job dressed up as a service or a reason. Lead the offers with what customers most often come for, by their plain names; a page without its main service is wrong."""
@@ -29,6 +31,7 @@ from rolodex import ai as rolodex
 def whole_quote(q):
     """A review as the customer wrote it. Only one that was already cut off where it was found is left out."""
     q = q.strip().strip('"\u201c\u201d').strip()
+    q = re.sub(r'(?<=[.!?])["\u201d]?\s+\d{1,3}$', '', q)      # a like counter that sat under the review, not the customer's words
     if len(q) < 12 or re.search(r'(\.\.\.|\u2026|read more|see more)$', q, re.I) or re.search(r'\b(?:Dr|Mr|Mrs|Ms|St|and|the|a|to|of)\.?$', q): return None
     return q
 
@@ -161,7 +164,9 @@ def assemble(pick, L, offers=None):
         for x in (items or [])[:most]:
             if not isinstance(x, dict): continue
             nm = get(x.get('name')); price = (offers.get(num(x.get('name'))) or {}).get('price') if not isinstance(x.get('name'), dict) else None
-            if nm and len(nm) <= 70: got.append({'name': no_emoji(nm), 'desc': no_emoji(get(x.get('desc'))), 'price': price})
+            m = re.search(r'\s*[-\u2013|:]?\s*(\$\s?\d[\d,]*(?:\.\d\d)?)$', nm or '')
+            if m and m.start() > 2: nm, price = nm[:m.start()].rstrip(' -\u2013|:'), price or m.group(1)      # a price always stands in the same place
+            if nm and len(nm) <= 90: got.append({'name': no_emoji(nm), 'desc': no_emoji(get(x.get('desc'))), 'price': price})
         return [x for x in got if x['name']]
     c = {'headline': get(pick.get('headline')), 'subhead': get(pick.get('subhead')), 'about': [x for x in (no_emoji(get(n)) for n in (pick.get('about') or [])[:6]) if x],
          'services': rows(pick.get('services'), 24), 'highlights': [x for x in (no_emoji(get(n)) for n in (pick.get('highlights') or [])[:6]) if x], 'reviews': [], 'more': None, 'show_rating': pick.get('show_rating')}
@@ -169,6 +174,10 @@ def assemble(pick, L, offers=None):
     if was_cut and not c['subhead'] and len(full) <= 320: c['subhead'] = full
     c['headline'], c['subhead'] = no_emoji(c['headline']), no_emoji(c['subhead'])
     if len(c['services']) == 1 and not c['services'][0]['desc'] and not c['services'][0]['price']: c['highlights'].insert(0, c['services'].pop()['name'])   # one bare name is not a section
+    c['people'] = []
+    for x in (pick.get('people') or [])[:10]:
+        if isinstance(x, dict) and (nm := no_emoji(get(x.get('name')))) and len(nm) <= 60: c['people'].append({'name': nm, 'role': no_emoji(get(x.get('role')))[:90], 'desc': no_emoji(get(x.get('desc')))})
+    c['legal'] = [t for t in (no_emoji(get(n)) for n in (pick.get('legal') or [])[:4]) if t]
     m = pick.get('more')
     if isinstance(m, dict) and re.fullmatch(r"[A-Za-z&'\u2019 -]{3,26}", str(m.get('title') or '').strip()):
         it = rows(m.get('items'), 10)
@@ -195,7 +204,8 @@ def whole_reviews(c, F):
 
 def as_page(c):
     rows = lambda t, x: [f'[{t}]'] + [f"- {i['name']} {i['price'] or ''}: {i['desc']}" for i in x] if x else []
-    return '\n'.join(['[top] ' + c['headline'], c['subhead'] or '', *rows('offers', c['services']), '[about]', *c['about'], *['* ' + h for h in c['highlights']], '[reviews]', *[f'"{r["quote"]}" {r["who"]}' for r in c['reviews']], *(rows(c['more']['title'], c['more']['items']) if c['more'] else [])])
+    ppl = [{'name': p['name'] + (', ' + p['role'] if p['role'] else ''), 'price': '', 'desc': p['desc']} for p in c.get('people') or []]
+    return '\n'.join(['[top] ' + c['headline'], c['subhead'] or '', *rows('offers', c['services']), '[about]', *c['about'], *['* ' + h for h in c['highlights']], '[reviews]', *[f'"{r["quote"]}" {r["who"]}' for r in c['reviews']], *rows('people', ppl), *(rows(c['more']['title'], c['more']['items']) if c['more'] else []), *(['[small print] ' + ' '.join(c['legal'])] if c.get('legal') else [])])
 
 def write(F, version, C, other=None, problems=None, photos=0):
     """other: what the other version of this site already used. problems: why the last try was turned down."""
