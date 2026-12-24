@@ -110,10 +110,10 @@ def run_job(job_id):
 
 def chain(J, times):
     job_id, lead_id = J['id'], J['lead_id']
-    rows = api('/rest/v1/lead_engine_leads?select=id,name,niche,city,address,phone,website&id=eq.' + q(lead_id))
+    rows = api('/rest/v1/lead_engine_leads?select=id,name,niche,city,address,phone,website,source&id=eq.' + q(lead_id))
     if not rows: log(lead_id, 'lookup', False, {'error': 'lead not found'}, job_id); raise Final(f'lead {lead_id} not found in lead_engine_leads')
     L = rows[0]
-    if is_california(L): log(lead_id, 'skip', False, {'error': 'California address'}, job_id); raise Final('skipped: California business (Utah first, California is out)')
+    if is_california(L) and L.get('source') != 'client roster': log(lead_id, 'skip', False, {'error': 'California address'}, job_id); raise Final('skipped: California business (Utah first, California is out)')
 
     # 1. Fact sheet: read if missing or older than 30 days.
     t = time.time()

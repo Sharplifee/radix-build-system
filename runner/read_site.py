@@ -51,7 +51,7 @@ JS_PAGE = r"""() => {
  return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,lis,priced,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body?document.body.innerText:'').slice(0,30000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
 }"""
 DAYS = r'(mon|tue|wed|thu|fri|sat|sun)[a-z]*'
-LEAD_COLS = 'id,name,niche,city,address,phone,website,maps_url,rating,reviews,site_kind,presence,alive,social,profile,screenshot_path,source'
+LEAD_COLS = 'source,id,name,niche,city,address,phone,website,maps_url,rating,reviews,site_kind,presence,alive,social,profile,screenshot_path,source'
 
 
 def walk_ld(o, out):
@@ -246,7 +246,9 @@ def read(lead_id, browser):
 
     # Skip checks first: chains and California never get a build.
     chain = chain_check(L)
-    ca = is_california(L)
+    roster = L.get('source') == 'client roster'      # Connor chose these himself: the lead rules (California, chains) are not for them
+    ca = is_california(L) and not roster
+    base['lead']['roster'] = roster
     skip = {'skip': ca, 'reason': 'california' if ca else None}      # chains are judged in the brief, once everything is read
 
     f = {**base, **{k: None for k in ('final_url', 'title', 'description', 'site_name', 'generator', 'has_phone_layout_tag', 'copyright_year', 'logo', 'icon', 'og_image')},
@@ -382,7 +384,7 @@ def read(lead_id, browser):
     if not skip['skip']:
         br = understand(f, chain, bodies, shots.get('desktop')); f['brief'] = br
         biz['type_read'], biz['type_read_by'] = br['type'], br['by']; chain['is_chain'] = br['kind'] in ('chain', 'large'); chain['why'] = br.get('kind_why')
-        if chain['is_chain']: skip = f['skip'] = {'skip': True, 'reason': 'chain or franchise' if br['kind'] == 'chain' else 'big company'}
+        if chain['is_chain'] and not roster: skip = f['skip'] = {'skip': True, 'reason': 'chain or franchise' if br['kind'] == 'chain' else 'big company'}
         log(lead_id, 'brief', True, {k: br.get(k) for k in ('type', 'kind', 'kind_why', 'open', 'buildable', 'why_not', 'action', 'must_show', 'careful', 'by')})
     score, gaps, have = completeness(f)
     ready, why_not = builder_ready(f, score)

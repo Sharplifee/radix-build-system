@@ -327,8 +327,11 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     if c.get('show_rating') is False: rating = None      # the editor judged the owner would not want it shown
     rt = ''
     if rating and nrev:
-        r = float(rating); s5 = '\u2605' * 5
-        rt = f'<div class="rx-rating"><span class="rx-rating-num">{r:.1f}</span><span class="rx-stars" role="img" aria-label="{r:.1f} out of 5 stars"><i style="width:{r * 20:.0f}%" aria-hidden="true">{s5}</i><b aria-hidden="true">{s5}</b></span><span class="rx-rating-note">from {int(nrev):,} Google reviews</span></div>'
+        r = float(rating)      # stars drawn as one picture, filled exactly as far as the rating goes
+        star = 'M10 1.6l2.5 5.3 5.8.8-4.2 4 1 5.7L10 14.7l-5.1 2.7 1-5.7-4.2-4 5.8-.8z'
+        five = ''.join(f'<path transform="translate({n * 22})" d="{star}"/>' for n in range(5))
+        rt = (f'<div class="rx-rating"><span class="rx-rating-num">{r:.1f}</span><svg class="rx-stars" viewBox="0 0 108 20" role="img" aria-label="{r:.1f} out of 5 stars">'
+              f'<g class="off">{five}</g><g class="on" clip-path="url(#rxsc)">{five}</g><clipPath id="rxsc"><rect width="{(int(r) + (r % 1)) * 22 - (2 if r == int(r) else 0):.1f}" height="20"/></clipPath></svg><span class="rx-rating-note">from {int(nrev):,} Google reviews</span></div>')
     top = (f'<section class="rx-hero h-{hero} f-{rec["hero_frame"]} p-{rec["hero_text"]} {rec["hero_height"]} {t("hero")}{" rx-has-media" if hero_img else ""}" id="top" data-sec="hero"><div class="rx-wrap rx-hero-in"><div class="rx-hero-text">'
                  + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h1 style="--k:{k}">{e(c["headline"])}</h1>'
                  + (f'<p class="rx-lead">{e(c["subhead"])}</p>' if c['subhead'] else '')

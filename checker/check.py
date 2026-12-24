@@ -591,6 +591,7 @@ def chk_not_chain(FX):
     elif sk.get('skip'): probs.append(f'the reader marked this lead to skip: {sk.get("reason")}')
     elif b.get('kind') == 'unsure': notes.append(f'not certain it is independent: {b.get("kind_why")}')
     addr = ' '.join(str(x) for x in (FX.L.get('address'), (FX.F.get('business') or {}).get('address') if isinstance(FX.F.get('business'), dict) else None) if x)
+    if (FX.F.get('lead') or {}).get('roster'): return result(True, notes=['a client Connor chose himself'])
     if R.CALIFORNIA_RX.search(addr): probs.append(f'California business ({addr}): California leads are skipped')
     return result(not probs, problems=probs, notes=notes)
 
