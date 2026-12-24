@@ -14,7 +14,7 @@ Answer with JSON only:
  "services": [{"name": n, "desc": n or null}],  // what they offer, up to 24, grouped sensibly. Lines marked OFFER already carry their price; pick every one that matters to customers when there is a real price list
  "highlights": [n, ...],   // concrete reasons to choose them, up to 6
  "reviews": [{"quote": n, "who": n or null}],   // real customers talking, up to 6. The page shows the whole review
- "people": [{"name": n, "role": n or null, "desc": n or null}],   // the people customers would meet, up to 10, each once with a full name; "role" is their job title. Never put people in services or more
+ "people": [{"name": n, "role": n or null, "desc": n or null}],   // the people customers would meet, up to 10, each once with a full name; "role" is their job title. Show every owner, partner and professional the business presents, never only some of them. Never put people in services or more
  "legal": [n, ...],   // up to 4 lines a regulated business must show (registration or license statements, required disclosures, trademark notices, attorney advertising). Shown small at the bottom
  "more": {"title": "1 to 3 plain words", "items": [{"name": n, "desc": n or null}]} or null,   // one more part only if this business has something customers want that fits nowhere above: common questions, how it works, areas served, financing, policies. Up to 10 items
  "customer_lines": [n, ...],   // every line you chose or considered that is a customer talking, not the business

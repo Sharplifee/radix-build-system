@@ -37,6 +37,7 @@ def corpus(F):
     parts += F.get('hours_found') or []
     parts += F.get('about_text') or []
     parts += F.get('emails') or []
+    parts += F.get('phones') or []
     parts += F.get('nav') or []
     parts += [i.get('alt') for i in F.get('images') or []]
     # their Google rating and review count, written the way the page shows them (a real fact, not an invented number)

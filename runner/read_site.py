@@ -42,6 +42,11 @@ JS_PAGE = r"""() => {
  const imgs=[...document.images].filter(i=>i.currentSrc||i.src).map(i=>({src:i.currentSrc||i.src,alt:T(i.alt),w:i.naturalWidth,h:i.naturalHeight,cls:(i.className||'')+' '+(i.id||''),inHeader:!!i.closest('header,nav,[class*=header],[class*=logo],[id*=logo]')})).filter(i=>!/^data:/.test(i.src)).slice(0,80);
  const bgs=uniq([...document.querySelectorAll('section,div,header')].slice(0,400).map(e=>{const m=/url\(["']?(.*?)["']?\)/.exec(getComputedStyle(e).backgroundImage||'');return m&&!/^data:/.test(m[1])?new URL(m[1],location.href).href:null}).filter(Boolean)).slice(0,12);
  const links=[...document.querySelectorAll('a[href]')].map(a=>({href:a.href,t:T(a.innerText).slice(0,60)})).filter(a=>/^(https?:|tel:|mailto:)/.test(a.href)).slice(0,400);
+ const prods=[],pseen=new Set();   // a store's product cards: name, picture, price and page
+ for(const a of document.querySelectorAll('a[href*="/product"]')){const u=a.href.split(/[?#]/)[0].replace(/\/collections\/[^/]+(?=\/products\/)/,'');if(!/\/products?\/[^/]+/.test(u)||pseen.has(u))continue;
+  let c=a;for(let k=0;k<7&&c&&!(c.querySelector('img')&&/[$]\s?\d/.test(c.innerText||''));k++)c=c.parentElement;if(!c||new Set([...c.querySelectorAll('a[href*="/product"]')].map(x=>x.href.split(/[?#]/)[0].split('/').pop())).size>1)continue;
+  const g=[...c.querySelectorAll('img')].find(i=>!/icon|badge|star/i.test(i.className+' '+i.alt)),n=T(((c.querySelector('h2,h3,h4,h5,[class*=title],[class*=heading]')||a).innerText||a.innerText)),m=(c.innerText.match(/[$]\s?\d[\d,]*(?:\.\d\d)?/g)||[]);
+  const set=g&&(g.getAttribute('srcset')||g.getAttribute('data-srcset')),src=g&&(g.currentSrc||g.src||(set&&set.trim().split(/\s+/)[0])||g.getAttribute('data-src'));if(n&&src&&!/^data:/.test(src)){pseen.add(u);prods.push({name:n.slice(0,140),img:new URL(src,location.href).href,price:m.length?m[m.length-1]:null,href:u})}if(prods.length>=80)break}
  const srcs=uniq([...document.querySelectorAll('script[src],iframe[src],link[href],form[action]')].map(e=>e.src||e.href||e.action).filter(Boolean)).slice(0,300);
  const col=(e,p)=>e?getComputedStyle(e)[p]:null;
  const btn=[...document.querySelectorAll('a,button')].filter(vis).filter(e=>{const s=getComputedStyle(e);return s.backgroundColor!=='rgba(0, 0, 0, 0)'&&parseFloat(s.paddingLeft)>=8}).slice(0,12);
@@ -49,7 +54,7 @@ JS_PAGE = r"""() => {
  const meta=n=>{const e=document.querySelector(`meta[name="${n}"],meta[property="${n}"]`);return e?T(e.content):null};
  const ld=[...document.querySelectorAll('script[type="application/ld+json"]')].map(s=>{try{return JSON.parse(s.textContent)}catch(e){return null}}).filter(Boolean).slice(0,8);
  const icon=(document.querySelector('link[rel~="icon"],link[rel="apple-touch-icon"]')||{}).href||null;
- return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,lis:uniq([...lis,...under.flat()]),under,priced,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body?document.body.innerText:'').slice(0,30000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
+ return {url:location.href,title:T(document.title),desc:meta('description'),ogImage:meta('og:image'),ogSite:meta('og:site_name'),generator:meta('generator'),viewport:!!document.querySelector('meta[name=viewport]'),heads,text,lis:uniq([...lis,...under.flat()]),under,prods,priced,imgs,bgs,links,srcs,css,ld,icon,bodyText:T(document.body?document.body.innerText:'').slice(0,30000),docH:document.documentElement.scrollHeight,nav:[...document.querySelectorAll('nav a, header a')].filter(vis).map(a=>T(a.innerText)).filter(t=>t&&t.length<30).slice(0,20)};
 }"""
 DAYS = r'(mon|tue|wed|thu|fri|sat|sun)[a-z]*'
 LEAD_COLS = 'source,id,name,niche,city,address,phone,website,maps_url,rating,reviews,site_kind,presence,alive,social,profile,screenshot_path,source'
@@ -134,6 +139,10 @@ def read_website(lead_id, site, browser, base):
                 pages.append(grab(u))
             except Exception as e:
                 log(lead_id, 'page_failed', False, {'url': u, 'error': str(e)[:160]})
+        full = next((u for _, u in cand if re.search(r'/(collections/all|shop|store|products)/?$', u)), None)      # a store: its whole range
+        if full and full not in {pg['url'].split('#')[0].rstrip('/') for pg in pages} and any(pg.get('prods') for pg in pages):
+            try: pages.append(grab(full))
+            except Exception: pass
         try:
             ph = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA_PHONE, ignore_https_errors=True)
             q = ph.new_page(); q.set_default_timeout(25000)
@@ -222,6 +231,7 @@ def read_website(lead_id, site, browser, base):
         'hours_found': hours[:14] or ld_hours(ld), 'structured_data': ld[:4], 'social': social, 'tools': tools,
         'pages': [{'url': pg['url'], 'title': pg['title'], 'headings': pg['heads'], 'text': pg['text'], 'short': list(dict.fromkeys(pg['lis'] + pg['priced']))[:160], 'under': pg.get('under') or []} for pg in pages],
         'links': [{'href': u, 't': t} for u, t in {a['href']: a['t'] for pg in reversed(pages) for a in reversed(pg['links']) if a['href'].startswith('http') and host(a['href']) != h0}.items()][:80],
+        'products': list({x['href']: x for pg in pages for x in pg.get('prods') or []}.values())[:120],
         'store': [{'href': u, 't': t} for u, t in {a['href'].split('?')[0].split('#')[0]: a['t'] for pg in reversed(pages) for a in reversed(pg['links']) if host(a['href']) == h0 and re.search(r'/(collections/[\w-]+|collections|shop|store)/?$', a['href'].split('?')[0].split('#')[0])}.items()][:12]
                  if any(host(a['href']) == h0 and re.search(r'/(cart|products?/[\w-]+)', a['href']) for pg in pages for a in pg['links']) else [],
         'images': sorted_imgs, 'best_image': best, 'image_counts': counts, 'images_dropped': dropped,

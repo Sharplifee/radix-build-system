@@ -260,8 +260,17 @@ def label_match(F, names, what):
 def bigger(src):
     return re.sub(r'([?&]width=)\d+', r'\g<1>900', src) if '/cdn/shop/' in src else src      # the store's own full picture, not its thumbnail
 
+def on_shelf(F, rows):
+    """The store's own product cards: name, picture and page belong together, so nothing has to be guessed."""
+    n = lambda s: re.sub(r'[^a-z0-9]+', ' ', str(s or '').lower()).strip(); P = [(n(p['name']), p) for p in F.get('products') or []]; m = {}
+    for k, x in enumerate(rows):
+        a = n(x['name']); full = n(x['name'] + ' ' + (x.get('desc') or ''))
+        hit = [p for b, p in P if b in (a, full)] or [p for b, p in P if len(a) > 4 and b.startswith(a + ' ')]
+        if len({p['href'] for p in hit}) == 1: m[k] = [{'src': hit[0]['img']}]; x['href'] = hit[0]['href']
+    return m
+
 def labeled_photos(F, rows, sid, do_upload, what, need):
-    m = label_match(F, [x['name'] for x in rows], what); used = set()
+    m = on_shelf(F, rows) if what == 'product' and F.get('products') else label_match(F, [x['name'] for x in rows], what); used = set(); F.setdefault('_shown', set()).update(base_key(i['src']) for v in m.values() for i in v) if what == 'person' else None
     for n, x in enumerate(rows):
         for i in m.get(n, []):
             try:
@@ -336,6 +345,10 @@ THEME_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12
 THEME_JS = "(function(){var t='%s';try{t=new URLSearchParams(location.search).get('theme')||localStorage.getItem('rx_theme')||t}catch(e){}document.documentElement.setAttribute('data-theme',t==='dark'?'dark':'light')})()"
 SWITCH_JS = "document.getElementById('rxTheme').addEventListener('click',function(){var d=document.documentElement,n=d.getAttribute('data-theme')==='dark'?'light':'dark';d.setAttribute('data-theme',n);try{localStorage.setItem('rx_theme',n)}catch(e){}});"
 
+def initials(n):
+    w = [x for x in re.sub(r',.*', '', n).split() if x[:1].isalpha() and not x.endswith('.')]
+    return (w[0][0] + (w[-1][0] if len(w) > 1 else '')).upper() if w else ''
+
 def fit_style(i):
     if i.get('ground'): return f' style="object-fit:contain;background:{i["ground"]}"'
     return ' style="object-position:50% 16%"' if i['h'] > i['w'] * 1.08 else ''      # upright photos are mostly people: keep the faces
@@ -372,6 +385,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     rest = [i for i in imgs if i is not hero_img and i['w'] >= GAL_MIN_W]
     about_img = next((i for i in rest if i['w'] >= ABOUT_MIN_W), None)
     gallery = [i for i in rest if i is not about_img]
+    if len(gallery) < 6 or rec['gallery'] in ('wide', 'collage'): gallery = [i for i in gallery if i['w'] >= 700]      # two across needs a sharper photo than three across
     gallery = gallery[:next((n for n in (12, 9, 6, 4, 3, 2) if len(gallery) >= n), 0)]
     if rec['gallery'] in ('wide', 'mosaic'):      # the big places go to wide, sharp photos
         gallery.sort(key=lambda i: not (i['w'] >= 1150 and i['w'] >= i['h'] * 1.2))
@@ -387,6 +401,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     def img(i, eager=False):
         return f'<img src="{e(i["url"])}" data-orig="{e(i["src"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" {"fetchpriority=high" if eager else "loading=lazy"} decoding="async"{fit_style(i)}>'
     nav_l = {}; blocks = {}; top = ''; end = ''
+    if c.get('people') and re.search(r'(?i)meet|team|people|staff|attorneys', names['about']): names = {**names, 'about': 'About'}      # the team has its own part
     label = brief.get('label') or (lead.get('niche') or '').title()
     eyebrow = ' · '.join(x for x in [label, city] if x)
     biz = F.get('business') or {}; rating = biz.get('rating') or lead.get('rating'); nrev = biz.get('reviews') or lead.get('reviews')
@@ -409,7 +424,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         shown = any(x.get('img') for x in rows)
         if shown: rows, look, plain = sorted(rows, key=lambda x: not x.get('img')), 'shop', False
         price = lambda x: f'<span class="rx-price">{e(x["price"])}</span>' if x.get('price') else ''
-        cards = ''.join('<article class="rx-svc">' + (f'<figure class="rx-prod">{img(x["img"])}</figure>' if x.get('img') else '') + f'<h3{" class=has-price" if x.get("price") else ""}><span>{e(x["name"]).replace("/", "/<wbr>")}</span>{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
+        cards = ''.join('<article class="rx-svc">' + (f'<figure class="rx-prod">{img(x["img"])}</figure>' if x.get('img') else '') + f'<h3{" class=has-price" if x.get("price") else ""}><span>' + (f'<a data-track="product" href="{e(x["href"])}" target="_blank" rel="noopener">' if x.get("href") else "") + f'{e(x["name"]).replace("/", "/<wbr>")}' + ("</a>" if x.get("href") else "") + f'</span>{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
         return (f'<section class="rx-services s-{look} t-{tone}" id="{sec}" data-sec="{sec}"><div class="rx-wrap"><div class="rx-head">' + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h2>{e(title)}</h2></div><div class="rx-svc-grid{" b5-plain" if plain else ""}">{cards}</div></div></section>')
     if c['services']:
         nav_l['services'] = names['offer']
@@ -426,8 +441,9 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
     if c.get('people'):
         if any(p.get('img') for p in c['people'][1:]): c['people'].sort(key=lambda p: not p.get('img'))
         nav_l['people'] = 'Meet the team' if len(c['people']) > 1 else 'Meet ' + c['people'][0]['name'].split()[0]
-        cards = ''.join('<article class="rx-person">' + (f'<figure>{img(p["img"])}</figure>' if p.get('img') else '') + f'<h3>{e(p["name"])}</h3>' + (f'<p class="rx-role">{e(p["role"])}</p>' if p['role'] else '') + (f'<p>{e(p["desc"])}</p>' if p['desc'] else '') + '</article>' for p in c['people'])
-        blocks['people'] = f'<section class="rx-people t-base" id="people" data-sec="people"><div class="rx-wrap"><div class="rx-head"><h2>{e(nav_l["people"])}</h2></div><div class="rx-ppl">{cards}</div></div></section>'
+        faces = any(p.get('img') for p in c['people'])
+        cards = ''.join('<article class="rx-person">' + (f'<figure>{img(p["img"])}</figure>' if p.get('img') else f'<figure class="rx-mono" aria-hidden="true"><svg viewBox="0 0 100 115"><text x="50" y="60" text-anchor="middle" dominant-baseline="central">{e(initials(p["name"]))}</text></svg></figure>' if faces else '') + f'<h3>{e(p["name"])}</h3>' + (f'<p class="rx-role">{e(p["role"])}</p>' if p['role'] else '') + (f'<p>{e(p["desc"])}</p>' if p['desc'] else '') + '</article>' for p in c['people'])
+        blocks['people'] = f'<section class="rx-people t-base" id="people" data-sec="people"><div class="rx-wrap"><div class="rx-head"><h2>{e(nav_l["people"])}</h2></div><div class="rx-ppl{" told" if any(p["desc"] for p in c["people"]) else ""}">{cards}</div></div></section>'
         if re.search(r'(?i)team|people|staff|attorney|meet', names['photos']): names = {**names, 'photos': 'Photos'}
     if gallery:
         nav_l['gallery'] = names['photos']
@@ -530,7 +546,7 @@ def main():
         if sum(bool(x.get('price')) for x in c['services']) >= 3 and (F.get('store') or F['brief']['action']['do'] == 'shop'): detail['products'] = labeled_photos(F, c['services'], sid, not a.no_upload, 'product', 3)
         if c.get('people'):
             detail['people_photos'] = labeled_photos(F, c['people'], sid, not a.no_upload, 'person', 1); faces = [p['img']['ahash'] for p in c['people'] if p.get('img')]
-            left = [i for i in imgs if not any(bin(i['ahash'] ^ x).count('1') <= 20 for x in faces)]      # a portrait shown with its name is not shown again among the photos
+            left = [i for i in imgs if base_key(i['src']) not in F.get('_shown', ()) and not any(bin(i['ahash'] ^ x).count('1') <= 20 for x in faces)]      # a portrait shown with its name is not shown again among the photos
             if any(i.get('top') for i in left) or not any(i.get('top') for i in imgs): imgs = left
         page = render_design(F, st, c, imgs, logo, sid, logo_orig)
         probs = final_check(page, F, sid, C)
