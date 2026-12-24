@@ -55,8 +55,8 @@ async function leadsExist(ids: string[]) {
 }
 const isCalifornia = (addr: string | null) => !!addr && /(,\s*CA\b(\s+\d{5})?|California)/.test(addr);
 
-async function sign(bucket: string, path: string, secs = 900) {
-  const r = await fetch(`${SB}/storage/v1/object/sign/${bucket}/${path}`, { method: "POST", headers: H, body: JSON.stringify({ expiresIn: secs }) });
+async function sign(bucket: string, path: string, secs = 900, width = 0) {
+  const r = await fetch(`${SB}/storage/v1/object/sign/${bucket}/${path}`, { method: "POST", headers: H, body: JSON.stringify({ expiresIn: secs, ...(width ? { transform: { width, resize: "contain" } } : {}) }) });
   if (!r.ok) return null;
   const j = await r.json().catch(() => null);
   return j && j.signedURL ? `${SB}/storage/v1${j.signedURL}` : null;
@@ -251,7 +251,11 @@ Deno.serve(async (req) => {
       }
       case "builds": {
         let jobs: any[] = [];
-        if (a.recent) {
+        if (a.finished) { // every design that is built, for the "Finished designs" list (Connor, Dec 23 2026)
+          const r = await db(`radix_build_jobs?select=id,lead_id,status,requested_at,started_at,finished_at,error,site_a,site_b,link_a,link_b,attempts,step_at&status=eq.published&order=finished_at.desc&limit=300`);
+          if (!r.ok) return J({ error: "finished designs could not be read" }, 502);
+          jobs = r.body;
+        } else if (a.recent) {
           const since = new Date(Date.now() - 7 * 864e5).toISOString();
           const r = await db(`radix_build_jobs?select=id,lead_id,status,requested_at,started_at,finished_at,error,site_a,site_b,link_a,link_b,attempts,step_at&status=in.(published,failed)&finished_at=gt.${since}&order=finished_at.desc&limit=40`);
           if (!r.ok) return J({ ok: true, connected: false, jobs: {} });
@@ -301,6 +305,15 @@ Deno.serve(async (req) => {
         if (a.recent && Object.keys(latest).length) {
           const n = await db(`lead_engine_leads?select=id,name&id=${inList(Object.keys(latest))}`);
           if (n.ok) names = Object.fromEntries(n.body.map((x: any) => [x.id, x.name]));
+        }
+        if (a.finished) {
+          const ids = Object.keys(latest).slice(0, 150), n = ids.length ? await db(`lead_engine_leads?select=id,name,city,category&id=${inList(ids)}`) : { ok: true, body: [] };
+          if (!n.ok) return J({ error: "finished designs could not be read" }, 502);
+          const who = Object.fromEntries(n.body.map((x: any) => [x.id, x]));
+          const list = ids.filter((id) => who[id]).map((id) => { const j = latest[id]; return { id, job: j.id, name: who[id].name, city: who[id].city, type: who[id].category, link_a: j.link_a, link_b: j.link_b, seen_a: j.seen_a || null, seen_b: j.seen_b || null, at: j.finished_at, pic: null as string | null }; })
+            .sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+          await Promise.all(list.slice(0, 40).map(async (d) => { d.pic = await sign("radix-reads", `${d.id}/built-${d.link_a ? "a" : "b"}-pc.jpg`, 3600, 720); }));
+          return J({ ok: true, designs: list });
         }
         return J({ ok: true, connected: true, jobs: latest, names });
       }
