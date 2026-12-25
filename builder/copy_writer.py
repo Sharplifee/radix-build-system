@@ -136,7 +136,7 @@ def part_of_review(t, L, said):
     """A line the editor marked as a customer's, or a piece cut out of one."""
     return any(t == x or (len(x) > len(t) + 20 and t in x) for x in (L[i] for i in said))
 
-def assemble(pick, L, offers=None):
+def assemble(pick, L, offers=None, titles=()):
     used = set(); offers = offers or {}
     def num(n):
         n = n.get('n') if isinstance(n, dict) else n
@@ -176,7 +176,7 @@ def assemble(pick, L, offers=None):
             price = price or known.get(norm(nm))
             if ds and norm(ds) in norm(nm): ds = ''
             if len(re.findall(r'\b[A-Z]{2},? \d{5}\b', ds)) > 1: ds = ''      # a run of branch addresses is not a description
-            if norm(nm) in {norm(v) for v in ((F.get('brief') or {}).get('names') or {}).values()}: continue      # the section's own title is not one of its items
+            if norm(nm) in titles: continue      # the section's own title is not one of its items
             if nm and len(nm) <= 90: got.append({'name': no_emoji(nm), 'desc': no_emoji(ds), 'price': price})
         return [x for x in got if x['name']]
     c = {'headline': get(pick.get('headline')), 'subhead': get(pick.get('subhead')), 'about': [x for x in (no_emoji(get(n)) for n in (pick.get('about') or [])[:6]) if x],
@@ -238,12 +238,13 @@ def write(F, version, C, other=None, problems=None, photos=0):
                       '". If their words allow it, lead this one from a different angle that is just as true to them. Do not settle for a weaker page to be different.\n')
     if problems: ask += '\nThe last try at this page was turned down. Fix whatever your choices can fix:\n- ' + '\n- '.join(str(p)[:300] for p in problems[:10]) + '\n'
     ask += '\nSOURCE LINES' + numbered(L, where, offers, under={re.sub(r'\s+', ' ', a).strip(): b for p in F.get('pages') or [] for a, b in p.get('under') or []})
-    good = lambda d: 0 < len(assemble(d, L, offers)['headline']) <= 95
+    titles = {norm(v) for v in ((F.get('brief') or {}).get('names') or {}).values() if v}
+    good = lambda d: 0 < len(assemble(d, L, offers, titles)['headline']) <= 95
     d, info = rolodex.ask_json(ask, valid=good, timeout=200, best=True)      # nobody free to answer: the build is tried again later, never filled in by rule
     # the editor reads its own page once before anyone else does
     try:
-        d, second = rolodex.ask_json(ask + '\n\nYOUR FIRST DRAFT (your choices, then the page they make)\n' + json.dumps({k: v for k, v in d.items() if k != 'missing'}, ensure_ascii=False) + '\n\n' + as_page(whole_reviews(assemble(d, L, offers), F)) +
+        d, second = rolodex.ask_json(ask + '\n\nYOUR FIRST DRAFT (your choices, then the page they make)\n' + json.dumps({k: v for k, v in d.items() if k != 'missing'}, ensure_ascii=False) + '\n\n' + as_page(whole_reviews(assemble(d, L, offers, titles), F)) +
                                      '\n\nRead that page as a customer and then as the owner. Fix what is weak, repeated, out of order, out of date, cut off, mislabeled or missing, and give the complete final choices in the same JSON shape (unchanged where it is already right).', valid=good, timeout=200, best=True)
         info['read_back_by'] = second['model']
     except Exception as ex: info['tried'].append('read-back: ' + str(ex)[:80])
-    return whole_reviews(assemble(d, L, offers), F), {'model': info['model'], 'account': info['account'], 'mode': 'verbatim', 'seconds': info['seconds'], 'tried': info['tried'], 'lines': len(L), 'headline_from': next((w for t, w in zip(L, where) if assemble(d, L, offers)['headline'] and norm(assemble(d, L, offers)['headline']) in norm(t)), None), 'missing': str(d.get('missing') or '')[:300]}
+    return whole_reviews(assemble(d, L, offers, titles), F), {'model': info['model'], 'account': info['account'], 'mode': 'verbatim', 'seconds': info['seconds'], 'tried': info['tried'], 'lines': len(L), 'headline_from': next((w for t, w in zip(L, where) if assemble(d, L, offers, titles)['headline'] and norm(assemble(d, L, offers, titles)['headline']) in norm(t)), None), 'missing': str(d.get('missing') or '')[:300]}
