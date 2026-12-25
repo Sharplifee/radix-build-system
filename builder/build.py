@@ -418,7 +418,7 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
                  + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h1 style="--k:{k}">{e(c["headline"])}</h1>'
                  + (f'<p class="rx-lead">{e(c["subhead"])}</p>' if c['subhead'] else '')
                  + '<div class="rx-actions">' + btn(one, 'cta-hero') + (btn(two, 'cta-second', 'ghost') if two else '')
-                 + '</div>' + (rt if not c['reviews'] else '') + '</div>' + (f'<figure class="rx-hero-media">{img(hero_img, True)}</figure>' if hero_img else '') + '</div></section>')
+                 + '</div>' + rt + '</div>' + (f'<figure class="rx-hero-media">{img(hero_img, True)}</figure>' if hero_img else '') + '</div></section>')
     def offers(rows, sec, title, eyebrow, look, tone):
         plain = sum(bool(x.get('desc')) for x in rows) * 2 < len(rows)      # mostly names: small boxes, not big empty ones
         if len(rows) > 9 and look in ('cards', 'tiles'): look = 'lines'     # a real menu or price list reads as a list
@@ -451,9 +451,9 @@ def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
         nav_l['gallery'] = names['photos']
         blocks['gallery'] = (f'<section class="rx-gallery g-{gal_style} {t("gallery")}" id="gallery" data-sec="gallery"><div class="rx-wrap"><div class="rx-head"><h2>{e(names["photos"])}</h2></div>'
                      f'<div class="b5-gal n{len(gallery)}">' + ''.join(f'<figure>{img(i)}</figure>' for i in gallery) + '</div></div></section>')
-    if c['reviews']:      # with no review to read, the rating stands at the top of the page instead of in a section of its own
+    if c['reviews']:      # the Google rating stands at the top of the page, never over quotes that came from somewhere else
         q = ''.join(f'<blockquote class="rx-quote{" short" if len(x["quote"]) < 170 else ""}">\u201c{e(x["quote"])}\u201d' + (f'<cite>{e(x["who"])}</cite>' if x.get('who') else '') + '</blockquote>' for x in c['reviews'])
-        blocks['proof'] = (f'<section class="rx-proof q-{rec["quotes"]} {t("proof")}" id="reviews" data-sec="proof"><div class="rx-wrap rx-proof-in">{rt}' + (f'<div class="rx-quotes">{q}</div>' if q else '') + '</div></section>')
+        blocks['proof'] = (f'<section class="rx-proof q-{rec["quotes"]} {t("proof")}" id="reviews" data-sec="proof"><div class="rx-wrap rx-proof-in"><div class="rx-head"><h2>What people say</h2></div>' + (f'<div class="rx-quotes">{q}</div>' if q else '') + '</div></section>')
     if phone_d or addr or hours or email:
         nav_l['contact'] = 'Contact'
         tbl = ''.join(f'<tr><th>{e(d)}</th><td>{e(t)}</td></tr>' for d, t in hours)

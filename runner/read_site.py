@@ -242,7 +242,18 @@ def read_website(lead_id, site, browser, base):
     return f, shots, len(pages)
 
 
+def known_good(lead_id):
+    r = api('/rest/v1/radix_fact_sheets?select=facts&lead_id=eq.' + urllib.parse.quote(lead_id)) or []
+    return (r[0].get('facts') or {}) if r else {}
+
+
 def save(lead_id, row):
+    f = row.get('facts') or {}
+    if row.get('status') not in ('ok', 'skipped') and not f.get('pages') and not f.get('images'):
+        old = known_good(lead_id)
+        if old.get('pages') or old.get('images'):      # a bad moment on the web never wipes out what was already read
+            log(lead_id, 'read_kept_old', True, {'why': 'this read found nothing, the last one did'}); row = {k: v for k, v in row.items() if k in ('lead_id', 'read_at', 'reader_version')}
+            api('/rest/v1/radix_fact_sheets?lead_id=eq.' + urllib.parse.quote(lead_id), 'PATCH', row, {'Prefer': 'return=minimal'}); return
     api('/rest/v1/radix_fact_sheets?on_conflict=lead_id', 'POST', row, {'Prefer': 'resolution=merge-duplicates,return=minimal'})
 
 
@@ -310,7 +321,7 @@ def read(lead_id, browser):
     lacking = status == 'ok' and (own_photos < 6 or (f.get('thin') or {}).get('text_chars', 0) < 2500)
     if (status not in ('ok', 'skipped') or lacking) and not skip['skip']:
         try:
-            dug = dig(lead_id, L.get('name'), L.get('city'), {**(rec.get('social') or {}), **({'facebook': site} if 'facebook' in site else {}), **({'instagram': site} if 'instagram' in site else {}), **{k: v for k, v in (f.get('social') or {}).items() if k in ('facebook', 'instagram')}}, phone=L.get('phone'), kind=L.get('niche'))
+            dug = dig(lead_id, L.get('name'), L.get('city'), {**{k: v for k, v in (known_good(lead_id).get('social') or {}).items() if k in ('facebook', 'instagram') and isinstance(v, str)}, **(rec.get('social') or {}), **({'facebook': site} if 'facebook' in site else {}), **({'instagram': site} if 'instagram' in site else {}), **{k: v for k, v in (f.get('social') or {}).items() if k in ('facebook', 'instagram')}}, phone=L.get('phone'), kind=L.get('niche'))
         except Exception as e:
             log(lead_id, 'social_dig', False, {'error': str(e)[:200]})
         # their profile often names their real website: read it like any other site

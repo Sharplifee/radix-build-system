@@ -175,6 +175,8 @@ def assemble(pick, L, offers=None):
             if m and len(ds) <= 60: price = price or m.group(0); ds = (ds[:m.start()] + ds[m.end():]).strip(' -\u2013|:')
             price = price or known.get(norm(nm))
             if ds and norm(ds) in norm(nm): ds = ''
+            if len(re.findall(r'\b[A-Z]{2},? \d{5}\b', ds)) > 1: ds = ''      # a run of branch addresses is not a description
+            if norm(nm) in {norm(v) for v in ((F.get('brief') or {}).get('names') or {}).values()}: continue      # the section's own title is not one of its items
             if nm and len(nm) <= 90: got.append({'name': no_emoji(nm), 'desc': no_emoji(ds), 'price': price})
         return [x for x in got if x['name']]
     c = {'headline': get(pick.get('headline')), 'subhead': get(pick.get('subhead')), 'about': [x for x in (no_emoji(get(n)) for n in (pick.get('about') or [])[:6]) if x],

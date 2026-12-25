@@ -103,6 +103,7 @@ def dig(lead_id, name, city, social, max_posts=30, max_images=24, phone=None, ki
     got = {'phones': [], 'emails': [], 'about': [], 'posts': [], 'images': [], 'websites': [], 'social': {}, 'rating': None, 'categories': [], 'notes': []}
     if not (social.get('facebook') or social.get('instagram')):
         found = find_profiles(name, city)
+        if not (found.get('facebook') or found.get('instagram')): time.sleep(3); found = find_profiles(name, city)      # one empty answer is not proof they have no page
         if found.get('_error'): got['notes'].append('profile search failed: ' + found.pop('_error'))
         social.update(found); got['social'].update(found)
     pics = []
