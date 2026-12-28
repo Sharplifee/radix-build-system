@@ -155,7 +155,8 @@ def chain(J, times):
     only = os.environ.get('RX_ONLY')
     if only in ('a', 'b'):      # redoing one version: the other one keeps its page, so this one has to follow another design
         o = api(f"/rest/v1/radix_design_traces?select=ref_ids&lead_id=eq.{q(lead_id)}&version=eq.{'b' if only == 'a' else 'a'}") or []; o = str(o[0]['ref_ids'][0]) if o else ''
-        rest = [x for x in design if x['id'] != o]; pick, spare = rest[0], (rest[1:] or rest)[0]; design = [pick, pick, spare]
+        m = api(f"/rest/v1/radix_design_traces?select=ref_ids&lead_id=eq.{q(lead_id)}&version=eq.{only}") or []; m = str(m[0]['ref_ids'][0]) if m else ''      # a redo is meant to look different from what it replaces
+        rest = [x for x in design if x['id'] not in (o, m)] or [x for x in design if x['id'] != o]; pick, spare = rest[0], (rest[1:] or rest)[0]; design = [pick, pick, spare]
         try: api('/rest/v1/radix_design_picks?lead_id=eq.' + q(lead_id), 'PATCH', {'ref_ids': [o, pick['id']] if o else [pick['id']]}, 'return=minimal')
         except Exception as e: log(lead_id, 'references', False, {'error': str(e)[:160]}, job_id)
     times['design'] = round(time.time() - t, 1)
