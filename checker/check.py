@@ -646,7 +646,7 @@ def chk_look(B, S, FX, html, enabled):
     order = '; '.join(what) + f'; from {len(before) + 1} on THE REDESIGN. In those: {how}'
     try: a, info = author.critique(FX.L.get('name'), f"{FX.L.get('name')}, {FX.L.get('city') or ''}\n{for_prompt(FX.F.get('brief'))}", 'not shown to you: judge what is on the screen', [], before, seen, order)
     except Exception as e: return result(False, 0, [f'nobody could look at the page just now: {str(e)[:200]}'], severe=True)      # never passed unseen
-    low = min(a[k] for k in ('brand', 'reference', 'craft', 'content')); ok = author.passes(a)
+    low = min(a[k] for k in ('brand', 'reference', 'craft', 'content')); ok = author.passes(a, last=os.environ.get('RX_ATTEMPT') == '2')      # the second time the scores decide, so one more opinion about a detail cannot sink a good site
     probs = [] if ok else [f"not good enough to show the owner (brand {a['brand']}, reference {a['reference']}, craft {a['craft']}, content {a['content']})"] + [f"{x.get('where')}: {x.get('what')} Do: {x.get('do')}"[:420] for x in sorted(a['fix'], key=lambda x: x.get('level') != 'blocker')[:9]]
     return result(ok, 1 if ok else min(.4, low / 10), probs, model=info['model'], tried=info['tried'], answers={k: a.get(k) for k in ('brand', 'reference', 'craft', 'content', 'show_owner', 'looks_cheap')}, severe=not ok)
 

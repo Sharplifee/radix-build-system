@@ -8,7 +8,7 @@ Usage:
   chain.py --plan <n>             recover stuck jobs, then print a JSON list of up to n queued job ids, oldest first
   chain.py --summary [YYYY-MM-DD] write the daily summary row for that Mountain-time day (default: yesterday)
 Needs SUPABASE_URL and SUPABASE_SERVICE_KEY."""
-import concurrent.futures, os, sys, re, json, time, shutil, subprocess, tempfile, urllib.request, urllib.parse, datetime
+import concurrent.futures, threading, os, sys, re, json, time, shutil, subprocess, tempfile, urllib.request, urllib.parse, datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 U = os.environ['SUPABASE_URL'].rstrip('/'); K = os.environ['SUPABASE_SERVICE_KEY']
@@ -83,6 +83,13 @@ def run_job(job_id):
     if not claimed: print('job', job_id, 'not queued (status', rows[0]['status'] + '); skipped'); return 0
     J = claimed[0]; lead_id = J['lead_id']; t0 = time.time(); times = {}
     log(lead_id, 'claimed', True, {'attempt': J['attempts']}, job_id)
+    # Sign of life every 3 minutes: a long build is left alone, and one whose machine died is picked up again within half an hour.
+    done = threading.Event()
+    def beat():
+        while not done.wait(180):
+            try: api(f'/rest/v1/radix_build_jobs?id=eq.{job_id}&status=in.(reading,building,checking)', 'PATCH', {'step_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}, 'return=minimal')
+            except Exception: pass
+    threading.Thread(target=beat, daemon=True).start()
     try:
         result = chain(J, times)
         ok_any = bool(result.get('published'))
@@ -107,6 +114,7 @@ def run_job(job_id):
                 finished_at=None if again else datetime.datetime.now(datetime.timezone.utc).isoformat())
         log(lead_id, 'crash', False, {'error': f'{type(e).__name__}: {str(e)[:400]}', 'requeued': again}, job_id)
         print(json.dumps({'job': job_id, 'lead': lead_id, 'status': 'queued' if again else 'failed', 'error': str(e)[:300]})); return 1
+    finally: done.set()
 
 def chain(J, times):
     job_id, lead_id = J['id'], J['lead_id']
@@ -180,7 +188,7 @@ def chain(J, times):
                 log(lead_id, f'build_{v}', False, {'attempt': attempt, 'rc': rc, 'seconds': sec, 'error': problems[0]}, job_id); continue
             log(lead_id, f'build_{v}', True, {'attempt': attempt, 'seconds': sec, 'bytes': os.path.getsize(f), 'site_id': sid}, job_id)
             set_job(job_id, status='checking')
-            rc, out, err, sec = cmd(['python3', cpath, '--lead', lead_id, '--version', v, '--file', f], env={'RX_SITE_ID': sid})
+            rc, out, err, sec = cmd(['python3', cpath, '--lead', lead_id, '--version', v, '--file', f], env={'RX_SITE_ID': sid, 'RX_ATTEMPT': str(attempt)})
             times[f'check_{v}{attempt}'] = sec
             try: verdict = json.loads((out.strip().splitlines() or ['{}'])[-1])
             except Exception: verdict = {'pass': False, 'score': 0, 'problems': [f'checker gave no JSON: {last_line(err or out)}']}
@@ -247,7 +255,7 @@ def queue_lead(lead_id):
     except RuntimeError: return api(f'/rest/v1/radix_build_jobs?select=id&lead_id=eq.{q(lead_id)}&status=in.(queued,reading,building,checking)')[0]['id']
 
 def plan(n):
-    rec = api('/rest/v1/rpc/radix_requeue_stuck', 'POST', {'stale_minutes': 190}) or []
+    rec = api('/rest/v1/rpc/radix_requeue_stuck', 'POST', {'stale_minutes': 30}) or []
     for r in rec: log(r['lead_id'], 'stuck_recovered', r['new_status'] == 'queued', {'new_status': r['new_status']}, r['job_id'])
     ids = [r['id'] for r in api(f'/rest/v1/radix_build_jobs?select=id&status=eq.queued&order=requested_at.asc&limit={int(n)}') or []]
     print(json.dumps(ids)); sys.stderr.write(f'recovered {len(rec)} stuck, {len(ids)} queued picked\n')

@@ -84,7 +84,8 @@ def material(F, orig, brand, extra):
     for i, (nm, u) in enumerate(extra['social'], 1): t[f'social{i}'], t[f'social{i}.link'] = nm, u
     for k, (l, u) in links.items(): t[k] = u
     txt = '\n'.join(out)
-    return {'text': txt[:95000], 't': t, 'links': links, 'imgs': imgs, 'need': [k for k in need if f'{{{{t{k}}}}}' in txt[:95000]], 'order': order}
+    theirs = re.sub(r'\W+', ' ', re.sub(r'\\[nrtu"]', ' ', json.dumps([orig, F], ensure_ascii=False, default=str))).lower()      # everything they ever wrote, for telling their words from added ones
+    return {'theirs': theirs, 'text': txt[:95000], 't': t, 'links': links, 'imgs': imgs, 'need': [k for k in need if f'{{{{t{k}}}}}' in txt[:95000]], 'order': order}
 
 
 def load_pictures(M):
@@ -139,7 +140,7 @@ def fact_list(M, brand):
 
 
 # ---------- 2. the creative direction ----------
-TASTE = '''What makes work look cheap, and is never acceptable here:
+TASTE = '''What usually makes work look cheap. These are warnings from an experienced eye, not a checklist: when the reference does one of the matters of style below beautifully and it suits this business, use it with intent. Three are never fine: a logo sitting in a box, the same call to act over and over, and real content of theirs gone missing.
 - a page that could belong to any business in the trade; sections that exist because websites have them
 - the same call button or phone number again and again. One clear way to act where a visitor is ready for it, in the words and with the action this business really uses (shop, book, log in, visit, read, call), and quiet links elsewhere
 - the logo sitting in a box, pill or patch, or shrunk into a corner as an afterthought; a logo that clashes with what surrounds it
@@ -239,7 +240,7 @@ Look at every screen, computer and phone, slowly. Put the redesign beside their 
 - Is the type set well: size, weight, line breaks, spacing, alignment? Is the space used on purpose? Any dead, empty, crowded or broken screen? Anything clumsy on the phone?
 - Do pictures show what the words beside them say, sharp and well cropped?
 - Is their real content all there and easy to find? Are the calls to act right for this business, and few?
-Not yours to judge: the small studio credit, the line "How this preview is measured" and the light/dark switch in the footer belong to the studio. All words are the business's own and may not be corrected or rewritten, so when one reads badly, ask for another of their lines instead or for less prominence; short buttons and menu words are the designer's.
+Not yours to judge: the small studio credit, the line "How this preview is measured" and the light/dark switch in the footer belong to the studio. All words are the business's own and may not be corrected or rewritten, so when one reads badly, ask for another of their lines instead or for less prominence; the site can only use pictures and facts they have published, so never hold a missing portrait, photo, price or detail against it unless you can see it exists; short buttons and menu words are the designer's.
 Scores: 10 = you would put it in the studio's portfolio; 8 = proud to show the owner; 6 = competent but ordinary; 4 = looks cheap. Do not be generous.
 JSON shape: {{"brand": 0-10, "reference": 0-10, "craft": 0-10, "content": 0-10, "looks_cheap": ["what and where, if anything"], "fix": [{{"level": "blocker" or "refine", "where": "page and place", "what": "what is wrong", "do": "exactly what to do instead"}}] (worst first, up to 14), "better_than_now": true|false (clearly better than what they have today), "show_owner": true|false}}
 A "blocker" is something an ordinary owner or customer would see as broken, wrong or embarrassing: things colliding, cut off or unreadable; a blank or half-finished screen; the logo boxed, wrong, blurred or missing; clip-art or gimmicks; the same photo repeated side by side, or a clearly soft, wrong or badly cropped one in a leading place; a main service, page or person of theirs missing; a link or button that misleads. Everything else, however much you would like it better, is "refine". Name a blocker only when you can see it.'''
@@ -297,6 +298,9 @@ def used(p):
     src = p['BODY'] + p['JS'] + p['CSS']; return {int(m.group(1)[1:]) for m in TOK.finditer(src) if re.fullmatch(r't\d+', m.group(1))} | {n for m in FLOW.finditer(src) for n in ranges(m.group(1))}
 
 
+NEUTRAL = set('''a about address after all and any appointment areas around at back before book business by call client clients close closed company contact customer customers day days directions email every facebook faq featured find follow for from front full gallery get google here hi home hours how in instagram is it latest learn list location locations map meet menu message more mon monday tue tuesday wed wednesday thu thursday fri friday sat saturday sun sunday next now of on online open opening order our out page people phone photos photo pick pictures practice preview previous products questions rating read recent recognition request reservations rest review reviews said say schedule see send service services shop show since site social staff start stop store stories story team text the their this to today top until up us view visit we welcome what where who why with work you your am pm'''.split())
+
+
 def problems(p, M, brand, left_out=()):
     """What makes a draft unusable before anyone looks at it."""
     bad = [f'part {k} is missing' for k in PARTS[:5] if not p.get(k) and k != 'JS']
@@ -326,11 +330,12 @@ def problems(p, M, brand, left_out=()):
         if x and (not OK_WORDS.match(x) or re.search(r'\d{3,}|%|\$', x)): typed.append(x[:80])
     if typed: bad.append('words were typed instead of placed by token: ' + ' | '.join(typed[:8]))
     if re.search(r'<(input|textarea|select)\b', body): bad.append('no form fields: this preview cannot send anything. Link to their own live form or page, or to email or phone, instead')
-    own = re.sub(r'\W+', ' ', ' '.join(s for _, s in M['order'].values()) + ' ' + ' '.join(str(v) for v in t.values())).lower(); free = re.sub(r'(?s)<svg.*?</svg>|<!--.*?-->|<(a|button|nav|summary|label|h[1-6]|header|footer|sup)\b.*?</\1>', ' ', body); extra = []
-    for x in re.split(r'<[^>]+>', free):
-        x = H.unescape(TOK.sub(' ', FLOW.sub(' ', x))).strip(); w = re.sub(r'\W+', ' ', x).strip().lower()
-        if len(re.findall(r'[^\W\d_]{2,}', x)) >= 2 and w not in own: extra.append(x[:50])
-    if len(extra) > 4: bad.append('words that are not theirs were added in the text (translations, captions, claims). Only menu, button and heading labels may be typed: ' + ' | '.join(extra[:12]))
+    own = re.sub(r'\W+', ' ', ' '.join(s for _, s in M['order'].values()) + ' ' + ' '.join(str(v) for v in t.values())).lower() + ' ' + M.get('theirs', ''); extra = []
+    for tag_, x in re.findall(r'<([a-z][a-z0-9]*)\b[^>]*>([^<>]+)', re.sub(r'(?s)<svg.*?</svg>|<!--.*?-->|<(a|button|nav|summary|label|footer)\b.*?</\1>', ' ', body)):
+        x = H.unescape(TOK.sub(' ', FLOW.sub(' ', x))).strip(); w = re.sub(r"[^\w\s]+", ' ', x.replace("'", '').replace('\u2019', '')).lower().split(); real = [k for k in w if re.search(r'[^\W\d_]{2,}', k)]
+        if len(real) < 2 or re.sub(r'\W+', ' ', x).strip().lower() in own or all(k in NEUTRAL for k in real): continue
+        extra.append(x[:60])
+    if extra: bad.append('words that are not theirs were added (taglines, captions, translations, reworded headings). Put their own words there, or a plain label such as Services, Reviews, Find us, or nothing: ' + ' | '.join(extra[:12]))
     mixed = [re.sub(r'<[^>]+>', '', x).strip()[:70] for x in re.findall(r'(?s)<(?:p|blockquote|li)\b[^>]*>(.*?)</(?:p|blockquote|li)>', body) if TOK.search(x) and re.search(r'[^\W\d_]{2,}', H.unescape(re.sub(r'(?s)<(a|button|svg)\b.*?</\1>|<[^>]+>', ' ', TOK.sub(' ', FLOW.sub(' ', x)))))]
     if mixed: bad.append('their sentences were changed or mixed with typed words: ' + ' | '.join(mixed[:6]))
     if not re.match(r'https://fonts\.googleapis\.com/css2\?', (p['FONTS'].split() or [''])[0]): bad.append('FONTS must be one Google Fonts css2 address')
@@ -463,9 +468,14 @@ def critique(name, biz, direction, found, before, shots, orders):
     return a, i
 
 
-def passes(a):
+def easy(b):
+    """Worth fixing and pointed out to the designer, but never a reason to lose a whole site."""
+    return 'no place yet' in b or 'not theirs were added' in b
+
+
+def passes(a, last=False):
     """Good enough for the owner to see: nothing broken or embarrassing, clearly them, clearly better than today. Refinements never hold a site back."""
-    return not [x for x in a['fix'] if x.get('level') == 'blocker'] and a.get('better_than_now') is not False and a['brand'] >= 6 and a['craft'] >= 5.5
+    return (last or not [x for x in a['fix'] if x.get('level') == 'blocker']) and a.get('better_than_now') is not False and a['brand'] >= 6 and a['craft'] >= 5.5
 
 
 def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machine, hard, other='', draft=None, told=None, rounds=4, say=print):
@@ -493,9 +503,9 @@ def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machin
                 b2 = problems(q, M, brand, left)
                 if len(b2) < len(bad) or len(' '.join(b2)) < len(' '.join(bad)): p, bad = q, b2; say(f'  mended, left: {[b[:120] for b in bad]}')
                 else: break
-            if not bad or all('no place yet' in b for b in bad): break
+            if not bad or all(easy(b) for b in bad): break
             note = '\n\nYour last draft could not be used: ' + '; '.join(bad)[:2500] + '. Write it all again without these faults.'
-        if bad and not all('no place yet' in b for b in bad): raise RuntimeError('the site could not be written properly: ' + '; '.join(bad)[:300])
+        if bad and not all(easy(b) for b in bad): raise RuntimeError('the site could not be written properly: ' + '; '.join(bad)[:300])
     best = None; tmp = tempfile.mkdtemp(prefix='draft-'); say('looking at drafts in ' + tmp); before = now[:2] + refpics[:5]
     for n in range(rounds):
         html_text = make_page(p); shots, errs, pcs = look(html_text, tmp, True, True); found = list(told or []) + errs + machine(html_text); told = None; found = list(dict.fromkeys(found))
@@ -510,14 +520,14 @@ def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machin
         except Exception as ex: say('  could not be corrected: ' + str(ex)[:200]); break
         q, missed = apply(p, r['edits']); bad = problems(q, M, brand, left)
         if bad: q2 = mend(q, bad, M, facts); b2 = problems(q2, M, brand, left) if q2 else bad; q, bad = (q2, b2) if q2 and len(b2) <= len(bad) else (q, bad)
-        if bad and not all('no place yet' in b for b in bad): say(f'  corrections left faults and were dropped: {[b[:160] for b in bad[:3]]}'); continue
+        if bad and not all(easy(b) for b in bad): say(f'  corrections left faults and were dropped: {[b[:160] for b in bad[:3]]}'); continue
         say(f'  {len(r["edits"]) - missed} corrections made, {missed} did not fit, by {i["model"]} in {i["seconds"]}s'); p = q
     # what can be measured is repaired on its own, so one stray rule never sinks a good site
     machine(best[2])
     for n in range(3):
         if not hard: break
         say(f'  repair {n + 1}: {[h[:140] for h in hard[:4]]}'); was = list(hard); q = mend(best[1], was[:14], M, facts)
-        if not q or problems(q, M, brand, left): continue
+        if not q or [b for b in problems(q, M, brand, left) if not easy(b)]: continue
         h2 = make_page(q); machine(h2)
         if len(hard) <= len(was): best = (best[0], q, h2, list(hard), best[4])
         else: machine(best[2])

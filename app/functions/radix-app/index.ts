@@ -240,7 +240,8 @@ Deno.serve(async (req) => {
           return J({ error: "could not add the build", status: ins.status }, 502);
         }
         const job = ins.body[0];
-        await buildLog(id, "queue_build", true, { job: job.id, device, ms: Date.now() - t0 });
+        const kick = await db("rpc/radix_kick_build_queue", { method: "POST", body: "{}" }).catch((e) => ({ ok: false, status: 0, body: String(e) }));      // start building now; the 10-minute timer is the backup
+        await buildLog(id, "queue_build", true, { job: job.id, device, started: kick.ok, ms: Date.now() - t0 });
         await event("app.queue_build", id, { device, job: job.id });
         return J({ ok: true, job });
       }

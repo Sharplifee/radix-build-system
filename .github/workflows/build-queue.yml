@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       take: { description: 'Most jobs to take this run', default: '20' }
-concurrency: { group: build-queue, cancel-in-progress: false }
+# No waiting line between runs: a lead added while others are building starts at once. Claiming a job is atomic, so nothing is built twice.
 env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}' }
 jobs:
   plan:
@@ -20,7 +20,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.ids != '[]' && needs.plan.outputs.ids != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 200
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       max-parallel: 10
