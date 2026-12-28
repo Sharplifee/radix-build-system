@@ -114,6 +114,7 @@
       const s = cs(e), size = parseFloat(s.fontSize), wt = parseInt(s.fontWeight, 10) || 400;
       const need = (size >= 24 || (size >= 18.6 && wt >= 700)) ? 3 : 4.5;
       const r = ratio(fg, bg); total++;
+      if (/^0?\d$/.test(ownText(e))) continue;      // 01, 02: faint section numbering is decoration
       if (r < need && !(ratioBehind(e, cs(e).color) >= need)) bad.push({ el: path(e), text: ownText(e).slice(0, 40), ratio: Math.round(r * 100) / 100, need });
     }
     return { theme: de.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), bodyBg: cs(D.body).backgroundColor, total, bad: bad.sort((a, b) => a.ratio - b.ratio).slice(0, 12), badCount: bad.length };

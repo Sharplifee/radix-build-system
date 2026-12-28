@@ -165,7 +165,7 @@ def chain(J, times):
     # 2-3. Build a and b; check each; one rebuild with the problems passed along on a fail.
     bpath, b_stand = builder(); cpath, c_stand = checker()
     if b_stand or c_stand: log(lead_id, 'standins', True, {'builder': 'stand-in' if b_stand else 'real', 'checker': 'stand-in' if c_stand else 'real'}, job_id)
-    work = tempfile.mkdtemp(prefix=f'rx{job_id}-'); passed = {}; problems_by_v = {}; first = ''
+    work = tempfile.mkdtemp(prefix=f'rx{job_id}-'); passed = {}; problems_by_v = {}; first = ''; spare_free = True
     for v in (os.environ.get('RX_ONLY') or 'ab'):      # RX_ONLY: redo just one of the two versions
         sid = site_id(L, v); f = os.path.join(work, sid + '.html'); problems = []; kept = None
         for attempt in (1, 2, 3):   # third try: a different style
@@ -175,7 +175,7 @@ def chain(J, times):
             if problems: env['RX_PROBLEMS'] = json.dumps(problems)
             if attempt == 3:
                 if kept or str(problems[0] if problems else '').startswith('builder failed'): break
-                env['RX_OTHER_STYLE'] = '1'
+                if spare_free: env['RX_OTHER_STYLE'] = '1'; spare_free = False      # the spare design is for one version only: both on it would be twins
             rc, out, err, sec = cmd(['python3', bpath, '--lead', lead_id, '--version', v, '--out', f], env=env)
             times[f'build_{v}{attempt}'] = sec
             if rc != 0 and kept: break
