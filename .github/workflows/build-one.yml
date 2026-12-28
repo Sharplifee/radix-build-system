@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       lead_id: { description: 'Lead id from lead_engine_leads', required: true }
+      resume: { description: '1 = go on from the saved drafts instead of starting over', required: false, default: '' }
       only: { description: 'a or b to redo just that version', required: false, default: '' }
-env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEAD: '${{ inputs.lead_id }}', RX_ONLY: '${{ inputs.only }}' }
+env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEAD: '${{ inputs.lead_id }}', RX_ONLY: '${{ inputs.only }}', RX_RESUME: '${{ inputs.resume }}' }
 jobs:
   build:
     runs-on: ubuntu-latest
