@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       lead_id: { description: 'Lead id from lead_engine_leads', required: true }
-env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEAD: '${{ inputs.lead_id }}' }
+      only: { description: 'a or b to redo just that version', required: false, default: '' }
+env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}', LEAD: '${{ inputs.lead_id }}', RX_ONLY: '${{ inputs.only }}' }
 jobs:
   build:
     runs-on: ubuntu-latest

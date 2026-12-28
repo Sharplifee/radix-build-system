@@ -93,6 +93,20 @@
     };
     const lum = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
     const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+    // Layered pages: the color behind the words can belong to a neighbor underneath, not to a parent. Look straight through the page at the words' own spot.
+    const ratioBehind = (e, color) => {
+      e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const q = e.getBoundingClientRect(), stack = D.elementsFromPoint(q.left + q.width / 2, q.top + q.height / 2), at = stack.indexOf(e); if (at < 0) return 0;
+      const layers = [];
+      for (const p of stack.slice(at)) {
+        const s = cs(p);
+        if (/^(img|picture|video|canvas)$/i.test(p.tagName) || p.ownerSVGElement || (s.backgroundImage !== 'none' && !/gradient/.test(s.backgroundImage))) return 99;      // over a picture or drawing: the look check judges it
+        const c = rgba(s.backgroundColor); if (c && c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+      }
+      if (!layers.length) return 0;
+      let out = [255, 255, 255, 1]; for (let i = layers.length - 1; i >= 0; i--) out = over_(layers[i], out);
+      const fg = rgba(color); return fg ? ratio(over_(fg, out), out) : 0;
+    };
     let total = 0; const bad = [];
     for (const e of textLeaves()) {
       const bg = bgOf(e); if (!bg) continue;
@@ -100,7 +114,7 @@
       const s = cs(e), size = parseFloat(s.fontSize), wt = parseInt(s.fontWeight, 10) || 400;
       const need = (size >= 24 || (size >= 18.6 && wt >= 700)) ? 3 : 4.5;
       const r = ratio(fg, bg); total++;
-      if (r < need) bad.push({ el: path(e), text: ownText(e).slice(0, 40), ratio: Math.round(r * 100) / 100, need });
+      if (r < need && !(ratioBehind(e, cs(e).color) >= need)) bad.push({ el: path(e), text: ownText(e).slice(0, 40), ratio: Math.round(r * 100) / 100, need });
     }
     return { theme: de.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), bodyBg: cs(D.body).backgroundColor, total, bad: bad.sort((a, b) => a.ratio - b.ratio).slice(0, 12), badCount: bad.length };
   }

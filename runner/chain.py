@@ -159,7 +159,7 @@ def chain(J, times):
     bpath, b_stand = builder(); cpath, c_stand = checker()
     if b_stand or c_stand: log(lead_id, 'standins', True, {'builder': 'stand-in' if b_stand else 'real', 'checker': 'stand-in' if c_stand else 'real'}, job_id)
     work = tempfile.mkdtemp(prefix=f'rx{job_id}-'); passed = {}; problems_by_v = {}; first = ''
-    for v in ('a', 'b'):
+    for v in (os.environ.get('RX_ONLY') or 'ab'):      # RX_ONLY: redo just one of the two versions
         sid = site_id(L, v); f = os.path.join(work, sid + '.html'); problems = []; kept = None
         for attempt in (1, 2, 3):   # third try: a different style
             set_job(job_id, status='building'); t = time.time()
@@ -215,6 +215,10 @@ def chain(J, times):
             except Exception as e: log(lead_id, f'trace_{v}', False, {'error': str(e)[:300]}, job_id)
         else: problems_by_v[v] = [f'publish failed: {last_line(err or out)}']
     if published:
+        for v in 'ab':      # a version that was not redone (or did not pass) keeps the page it already has live
+            if v in published: continue
+            old = api(f'/rest/v1/radix_build_jobs?select=site_{v},link_{v}&lead_id=eq.{q(lead_id)}&link_{v}=not.is.null&order=finished_at.desc&limit=1')
+            if old: published[v] = {'site_id': old[0][f'site_{v}'], 'url': old[0][f'link_{v}'], 'score': None, 'kept': True}
         pipe = {'new_site_url': (published.get('a') or published.get('b'))['url'], 'built_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}
         try:
             r = api('/rest/v1/radix_pipeline?lead_id=eq.' + q(lead_id), 'PATCH', pipe, 'return=representation')

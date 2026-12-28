@@ -13,7 +13,7 @@ radix-reads/<lead_id>/built-<version>-pc.jpg and -phone.jpg.
 Extra flags (for tests): --site-id <id> (otherwise RX_SITE_ID, otherwise worked out the runner's way),
 --no-save (write nothing), --no-vision (skip the look check), --keep <dir> (keep screenshots and the full report there).
 Weights, word lists and chain names live in rules.py."""
-import argparse, base64, concurrent.futures, datetime, hashlib, json, os, re, sys, time, traceback
+import tempfile, argparse, base64, concurrent.futures, datetime, hashlib, json, os, re, sys, time, traceback
 import urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -599,18 +599,32 @@ def chk_not_chain(FX):
     return result(not probs, problems=probs, notes=notes)
 
 
+SEEN = {}
+
+
+def as_visited(B):
+    """The page as a visitor meets it, screen by screen. One long still picture shows pinned and moving parts as empty blocks, which nobody ever sees."""
+    if 'seen' not in SEEN:
+        from builder import author
+        shots, _, n = author.look(SEEN['html'], tempfile.mkdtemp(prefix='seen-'), True)
+        SEEN['seen'] = shots, (f'Image 1 is the first screen on a computer. Images 2 to {n}: what was on that screen while scrolling down, in order, numbered. The images after that: the same on a phone, screen by screen. '
+                            'Parts that stay pinned, slide sideways or change while scrolling are intended; the top menu staying in place and covering what scrolls under it is normal; text cut by the edge of a screen is only the scroll position.')
+    return SEEN['seen']
+
+
 def chk_look(B, S, enabled):
     if not enabled: return result(None, 0, ['look check skipped (--no-vision)'], skipped=True)
     pc, ph = B['pc'].get('shot'), B['phone'].get('shot')
     if not pc or not ph: return result(None, 0, ['look check skipped: no screenshots'], skipped=True)
+    seen, how = as_visited(B)
     qs = R.LOOK_QUESTIONS
     prompt = ('You are a strict quality inspector for small-business websites before they are shown to the owner. '
-              'Image 1 is the full page on a PC screen (1366 wide). Image 2 is the same page on a phone (390 wide). '
+              f'{how} '
               'Answer every question true or false about what you see. Questions:\n' + '\n'.join(f'- {k}: {t}' for k, t, _ in qs) +
               '\nAlso give "worst" = the single most visible problem in a few words, or "" if none.')
     prompt += '\nJSON shape: {' + ', '.join(f'"{k}": true|false' for k, _, _ in qs) + ', "worst": "..."}'
     try:
-        ans, info = rolodex.ask_json(prompt, [pc, ph], valid=lambda d: all(isinstance(d.get(k), bool) for k, _, _ in qs))
+        ans, info = rolodex.ask_json(prompt, seen, valid=lambda d: all(isinstance(d.get(k), bool) for k, _, _ in qs))
     except Exception as e:
         return result(False, 0, [f'nobody could look at the page just now: {str(e)[:200]}'], severe=True)      # never passed unseen
     good = [k for k, _, want in qs if ans.get(k) is want]
@@ -628,10 +642,10 @@ def chk_purpose(B, S, FX, enabled):
     pc, ph = B['pc'].get('shot'), B['phone'].get('shot')
     if not enabled or not pc or not ph: return result(None, 0, ['purpose check skipped'], skipped=True)
     from reader.understand import for_prompt, material
-    pics = [pc, ph]; old = ''
+    pics = list(as_visited(B)[0]); old = ''
     p = (FX.F.get('shots') or {}).get('desktop')
     if S and p:
-        try: pics.append(S.req('/storage/v1/object/radix-reads/' + urllib.parse.quote(p.replace('radix-reads/', '', 1)))); old = ', picture 3 the website it has now'
+        try: pics.append(S.req('/storage/v1/object/radix-reads/' + urllib.parse.quote(p.replace('radix-reads/', '', 1)))); old = ', the last picture is the website it has now'
         except Exception: pass
     if not old: old = '. ' + ('It has no website of its own now' if (FX.sheet or {}).get('status') != 'ok' else 'Its current website could not be shown')
     ask = R.PURPOSE.format(old=old, biz=f"{FX.L.get('name')}, {FX.L.get('city') or ''}\n{for_prompt(FX.F.get('brief'))}", own=material(FX.F, None, limit=16000), page=B['pc']['content']['text'][:9000])
@@ -691,7 +705,7 @@ def main():
 
     t = time.time(); B = browse(html, site_id, other_shot); T['browser'] = round(time.time() - t, 1)
     T['pc'] = B['pc']['seconds']; T['phone'] = B['phone']['seconds']
-    C = {}
+    SEEN['html'] = html; C = {}
     C['loads'] = chk_loads(B)
     C['layout'] = chk_layout(B)
     C['theme'] = chk_theme(B)

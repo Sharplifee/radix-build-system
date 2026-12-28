@@ -182,10 +182,10 @@ def page(p, t, head, theme_js, switch_js, tracker, sid, origins):
             + f'<script>{switch_js}</script><script data-site="{e(sid)}">{tracker}</script></body></html>')
 
 
-def look(html_text, out):
+def look(html_text, out, count=False):
     """What a visitor sees: the first screen, then the page scrolled with a wheel, on a computer and a phone. -> [jpeg], [script errors]"""
     from playwright.sync_api import sync_playwright
-    f = os.path.join(out, 'draft.html'); open(f, 'w', encoding='utf-8').write(html_text); errs = []; pics = []
+    f = os.path.join(out, 'draft.html'); open(f, 'w', encoding='utf-8').write(html_text); errs = []; pics = []; pcs = 0
     with sync_playwright() as p:
         exe = '/usr/bin/google-chrome'; b = p.chromium.launch(**({'executable_path': exe} if os.path.exists(exe) else {}), args=['--no-sandbox'])
         for kind, vp, most in (('pc', (1440, 900), 25), ('ph', (390, 844), 20)):
@@ -203,9 +203,10 @@ def look(html_text, out):
                 for k in range(1, len(fr), 6): pics.append(REC.sheet(fr[k:k + 6], 3, 640))
             else:
                 for k in range(0, len(fr), 10): pics.append(REC.sheet(fr[k:k + 10], 5, 300))
-            c.close()
+            c.close(); pcs = pcs if kind == 'ph' else len(pics)
         b.close()
-    return pics, list(dict.fromkeys(errs))[:6]
+    errs = list(dict.fromkeys(errs))[:6]
+    return (pics, errs, pcs) if count else (pics, errs)
 
 
 def apply(p, edits):
