@@ -314,6 +314,8 @@ def problems(p, M, brand, left_out=()):
         x = H.unescape(TOK.sub(' ', FLOW.sub(' ', x))).strip()
         if x and (not OK_WORDS.match(x) or re.search(r'\d{3,}|%|\$', x)): typed.append(x[:80])
     if typed: bad.append('words were typed instead of placed by token: ' + ' | '.join(typed[:8]))
+    mixed = [re.sub(r'<[^>]+>', '', x).strip()[:70] for x in re.findall(r'(?s)<(?:p|blockquote|li)\b[^>]*>(.*?)</(?:p|blockquote|li)>', body) if TOK.search(x) and re.search(r'[^\W\d_]{2,}', H.unescape(re.sub(r'(?s)<(a|button|svg)\b.*?</\1>|<[^>]+>', ' ', TOK.sub(' ', FLOW.sub(' ', x)))))]
+    if mixed: bad.append('their sentences were changed or mixed with typed words: ' + ' | '.join(mixed[:6]))
     if not re.match(r'https://fonts\.googleapis\.com/css2\?', (p['FONTS'].split() or [''])[0]): bad.append('FONTS must be one Google Fonts css2 address')
     lost = [n for n in M['need'] if n not in used(p) and n not in left_out]; tot = sum(len(M['order'][n][1]) for n in M['need']) or 1; gone = sum(len(M['order'][n][1]) for n in lost)
     if gone / tot > .06: bad.append(f'{round(100 * gone / tot)}% of their content has no place yet. Missing: ' + '; '.join(f't{n} "{M["order"][n][1][:60]}"' for n in sorted(lost, key=lambda n: -len(M['order'][n][1]))[:26]))
