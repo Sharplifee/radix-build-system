@@ -534,6 +534,8 @@ def chk_main_action(B, FX):
         elif h.startswith('#'):
             if h[1:] not in c['ids']: probs.append(f'main button "{l["text"]}" points to {h}, which is not on the page')
         elif h.startswith('http'):
+            place = re.search(r'query_place_id=([\w-]{20,})', h)      # directions to exactly this business's Google listing
+            if place and h.startswith('https://www.google.com/maps/') and place.group(1) in json.dumps(FX.F): continue
             if norm_url(h) not in FX.urls: probs.append(f'main button "{l["text"]}" opens {h[:80]}, not a link from the fact sheet')
         else:
             probs.append(f'main button "{l["text"]}" does nothing ({h or "no link"})')
