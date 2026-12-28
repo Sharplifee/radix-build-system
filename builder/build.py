@@ -394,9 +394,14 @@ def design_page(a, F, sid, ref, x, detail, draft, told, orig, brand):
         return list(dict.fromkeys(out))
     bp = BP.get(ref); sib = REFS.siblings(ref['id'], a.lead); other = 'The other version of this site follows the same reference: find a different idea, opening and order.' if x.get('again') else ''
     if sib: other += '\nOther businesses already have sites that follow this same reference. Yours must not look like their twin. What theirs do:\n- ' + '\n- '.join(sib)
-    page, parts, info = author.write(M, brand, orig, bp, '; '.join(bp['names']), name + '\n' + for_prompt(brief), x.get('why') or '', name, {k: v[0] for k, v in TR.LAYERS.items()}, make, machine, other, draft, told, 2 if draft else 3, say=lambda s: print(s, flush=True))
+    page, parts, info = author.write(M, brand, orig, bp, '; '.join(bp['names']), name + '\n' + for_prompt(brief), x.get('why') or '', name, {k: v[0] for k, v in TR.LAYERS.items()}, make, machine, other, draft, told, 2 if draft else 3 if len(orig.get('pages') or []) > 6 else 2, say=lambda s: print(s, flush=True))
     detail['design'] = {k: v for k, v in info.items() if k != 'direction'}
     json.dump({'ref': ref['id'], 'parts': parts, 'direction': info['direction'], 'left': info['left_out']}, open(a.out + '.draft', 'w'))
+    if not a.no_log:      # kept, so a later try goes on from here instead of starting over
+        try:
+            from reader.original import _st
+            _st(f'{a.lead}/draft-{a.version}.json', json.dumps({'ref': ref['id'], 'parts': parts, 'direction': info['direction'], 'left': info['left_out'], 'verdict': info['verdict']}).encode(), 'application/json')
+        except Exception as ex: print('draft not kept:', str(ex)[:80])
     try: src = json.loads(parts['SOURCES'][parts['SOURCES'].index('{'):parts['SOURCES'].rindex('}') + 1])
     except Exception: src = {}
     return page, parts, src, info, M
@@ -450,6 +455,12 @@ def main():
             except Exception: return None
         ref, why = REFS.choose(F, a.version, bool(os.environ.get('RX_OTHER_STYLE')), json.loads(os.environ.get('RX_PLAN') or 'null'))   # Connor's picks, read live
         detail['reference'] = {'id': ref['id'], 'url': ref['url'], 'found_under': ref['search_label'], 'fit': why['fit'], 'why': why['why']}
+        if os.environ.get('RX_RESUME') and not problems:      # go on from the last draft of this version
+            try:
+                from reader.original import _st
+                d = json.loads(_st(f'{a.lead}/draft-{a.version}.json')); r = next((x for x in REFS.live() if str(x['id']) == str(d['ref'])), None)
+                if r: ref = r; json.dump(d, open(a.out + '.draft', 'w')); problems = ['Take it from good to excellent.']; why = {**why, 'why': (re.search(r'(?s)IDEA\W*(.+?)\n\s*\W*LOOK\b', d['direction']) or [None, why['why']])[1][:600]}
+            except Exception as ex: print('no draft to go on from:', str(ex)[:80])
         kept = seen(a.out + '.draft') if problems else None      # turned down by the inspector: the same page is corrected, not thrown away
         if kept and str(kept.get('ref')) != str(ref['id']): kept = None
         from reader import original

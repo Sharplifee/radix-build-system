@@ -231,7 +231,8 @@ Look at every screen, computer and phone, slowly. Put the redesign beside their 
 - Is their real content all there and easy to find? Are the calls to act right for this business, and few?
 Not yours to judge: the small studio credit, the line "How this preview is measured" and the light/dark switch in the footer belong to the studio. All words are the business's own and may not be corrected or rewritten, so when one reads badly, ask for another of their lines instead or for less prominence; short buttons and menu words are the designer's.
 Scores: 10 = you would put it in the studio's portfolio; 8 = proud to show the owner; 6 = competent but ordinary; 4 = looks cheap. Do not be generous.
-JSON shape: {{"brand": 0-10, "reference": 0-10, "craft": 0-10, "content": 0-10, "looks_cheap": ["what and where, if anything"], "fix": [{{"where": "page and place", "what": "what is wrong", "do": "exactly what to do instead"}}] (worst first, up to 14), "show_owner": true|false}}'''
+JSON shape: {{"brand": 0-10, "reference": 0-10, "craft": 0-10, "content": 0-10, "looks_cheap": ["what and where, if anything"], "fix": [{{"level": "blocker" or "refine", "where": "page and place", "what": "what is wrong", "do": "exactly what to do instead"}}] (worst first, up to 14), "better_than_now": true|false (clearly better than what they have today), "show_owner": true|false}}
+A "blocker" is something an ordinary owner or customer would see as broken, wrong or embarrassing: things colliding, cut off or unreadable; a blank or half-finished screen; the logo boxed, wrong, blurred or missing; clip-art or gimmicks; the same photo repeated side by side, or a clearly soft, wrong or badly cropped one in a leading place; a main service, page or person of theirs missing; a link or button that misleads. Everything else, however much you would like it better, is "refine". Name a blocker only when you can see it.'''
 
 FIX = '''You built this site for {name}. An art director has judged it. Make it right: fix causes, not symptoms, and rebuild whole sections when that is what it takes. Do not add decoration to hide a weak idea.
 THE PICTURES, in order: {order}
@@ -353,6 +354,7 @@ def tag(body):
     slug = lambda s: re.sub(r'[^a-z0-9]+', '-', H.unescape(re.sub(r'<[^>]+>', '', s)).lower()).strip('-')[:28] or 'x'; n = [0]
     def sec(m):
         if 'data-sec=' in m.group(0): return m.group(0)
+        if m.group(1) != 'section': return f'<{m.group(1)} data-sec="{m.group(1)}"{m.group(2) or ""}>'
         n[0] += 1; c = re.search(r'\b(?:id|class)="([\w-]+)', m.group(2) or ''); return f'<{m.group(1)} data-sec="{(slug(c.group(1)) if c else m.group(1)) + (str(n[0]) if m.group(1) == "section" else "")}"{m.group(2) or ""}>'
     body = re.sub(r'<(section|header|footer)\b([^>]*)>', sec, body)
     def act(m):
@@ -445,6 +447,11 @@ def critique(name, biz, direction, found, before, shots, orders):
     return a, i
 
 
+def passes(a):
+    """Good enough for the owner to see: nothing broken or embarrassing, clearly them, clearly better than today. Refinements never hold a site back."""
+    return not [x for x in a['fix'] if x.get('level') == 'blocker'] and a.get('better_than_now') is not False and a['brand'] >= 6 and a['craft'] >= 5.5
+
+
 def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machine, other='', draft=None, told=None, rounds=4, say=print):
     """-> (page html, parts, info)"""
     info = {'models': [], 'rounds': []}; facts = fact_list(M, brand); pics_all = picture_sheets(M['imgs']); B = brand.get('read') or {}
@@ -477,11 +484,11 @@ def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machin
     for n in range(rounds):
         html_text = make_page(p); shots, errs, pcs = look(html_text, tmp, True, True); found = list(told or []) + errs + machine(html_text); told = None; found = list(dict.fromkeys(found))
         o = order([(len(now[:2]), 'their current website'), (len(refpics[:5]), 'the reference'), (pcs, 'THE REDESIGN on a computer: the first screen, then the home page while scrolling, then the other pages (each screen carries its page name)' ), (len(shots) - pcs, 'the redesign on a phone')])
-        a, i = critique(name, biz, direction, found, before, shots, o); score = a['brand'] + a['reference'] + a['craft'] * 1.5 + a['content'] - .6 * min(8, len(found)) + 3 * a['show_owner']
-        info['rounds'].append({k: a.get(k) for k in ('brand', 'reference', 'craft', 'content', 'show_owner', 'looks_cheap')} | {'machine': len(found), 'fix': [f'{x.get("where")}: {x.get("what")}'[:200] for x in a['fix'][:8]]}); say(f'look {n + 1}: brand {a["brand"]} reference {a["reference"]} craft {a["craft"]} content {a["content"]} show owner {a["show_owner"]}, machine {len(found)} {found[:3]}\n   cheap: {a.get("looks_cheap")}\n   fix: ' + '\n        '.join(f'{x.get("where")}: {x.get("what")}'[:220] for x in a['fix'][:8]))
+        a, i = critique(name, biz, direction, found, before, shots, o); score = a['brand'] + a['reference'] + a['craft'] * 1.5 + a['content'] - .3 * min(8, len(found)) - 1.5 * len([x for x in a['fix'] if x.get('level') == 'blocker'])
+        info['rounds'].append({k: a.get(k) for k in ('brand', 'reference', 'craft', 'content', 'show_owner', 'looks_cheap')} | {'machine': len(found), 'fix': [f'{x.get("level")}: {x.get("where")}: {x.get("what")}'[:200] for x in a['fix'][:8]]}); say(f'look {n + 1}: brand {a["brand"]} reference {a["reference"]} craft {a["craft"]} content {a["content"]} show owner {a["show_owner"]}, machine {len(found)} {found[:3]}\n   cheap: {a.get("looks_cheap")}\n   fix: ' + '\n        '.join(f'{x.get("level")}: {x.get("where")}: {x.get("what")}'[:220] for x in a['fix'][:8]))
         if best is None or score > best[0]: best = (score, p, html_text, found, a)
         elif score < best[0] - 2: p = best[1]      # it got worse: start again from the better one
-        if n == rounds - 1 or (a['show_owner'] and min(a['brand'], a['reference'], a['craft'], a['content']) >= 8 and a['craft'] >= 8.5 and not found): break
+        if n == rounds - 1 or (passes(a) and n and len(found) < 4): break      # always one round of refinement, more only while something is wrong
         notes = json.dumps({'looks_cheap': a.get('looks_cheap'), 'fix': a['fix']}, ensure_ascii=False, indent=1); code = '\n'.join(f'==={k}===\n{p[k]}' for k in PARTS[:5])
         try: r, i = ai.ask_json(FIX.format(name=name, order=o + '; the last ones: their logo versions and all their pictures', notes=notes, found=('A machine found:\n- ' + '\n- '.join(found[:20])) if found else '', direction=direction, taste=TASTE, material=M['text'], facts=facts, code=code), before[-3:] + shots + sheet + pics_all, valid=lambda d: isinstance(d.get('edits'), list) and d['edits'], timeout=1500, best='top')
         except Exception as ex: say('  could not be corrected: ' + str(ex)[:200]); break
@@ -489,7 +496,7 @@ def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machin
         if bad: q2 = mend(q, bad, M, facts); b2 = problems(q2, M, brand, left) if q2 else bad; q, bad = (q2, b2) if q2 and len(b2) <= len(bad) else (q, bad)
         if bad and not all('no place yet' in b for b in bad): say(f'  corrections left faults and were dropped: {[b[:160] for b in bad[:3]]}'); continue
         say(f'  {len(r["edits"]) - missed} corrections made, {missed} did not fit, by {i["model"]} in {i["seconds"]}s'); p = q
-    info['left'] = best[3]; info['verdict'] = {k: best[4][k] for k in ('brand', 'reference', 'craft', 'content', 'show_owner')}
+    info['left'] = best[3]; info['verdict'] = {k: best[4][k] for k in ('brand', 'reference', 'craft', 'content', 'show_owner')} | {'passes': passes(best[4])}
     return best[2], best[1], {**info, 'direction': direction, 'left_out': sorted(left)}
 
 

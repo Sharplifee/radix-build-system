@@ -64,8 +64,10 @@
         const rg = D.createRange(); rg.selectNodeContents(n); const q = rg.getBoundingClientRect();
         // some display fonts have a box much taller than their letters: measure the letters, not the box
         const line = (rg.getClientRects()[0] || q).height, fs_ = parseFloat(cs(e).fontSize) || line, pad = Math.max(0, (line - fs_) / 2) + (fs_ >= 40 ? fs_ * .13 : 0);      // big lettering is set tight on purpose: its letters fill about three quarters of the size
-        const r = { left: q.left, right: q.right, top: q.top + pad, bottom: q.bottom - pad, width: q.width, height: q.height - 2 * pad };
-        if (r.width > 1 && r.height > 1) boxes.push({ e, r, t: n.textContent.trim().slice(0, 40) });
+        for (const l of [...rg.getClientRects()].slice(0, 14)) {      // line by line: a phrase in another style inside a sentence is not lying on top of it
+          const r = { left: l.left, right: l.right, top: l.top + pad, bottom: l.bottom - pad, width: l.width, height: l.height - 2 * pad };
+          if (r.width > 1 && r.height > 1) boxes.push({ e, r, t: n.textContent.trim().slice(0, 40) });
+        }
       }
     }
     for (let i = 0; i < boxes.length && over.length < 8; i++) for (let j = i + 1; j < boxes.length && over.length < 8; j++) {
