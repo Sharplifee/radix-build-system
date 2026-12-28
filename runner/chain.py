@@ -188,7 +188,12 @@ def chain(J, times):
             log(lead_id, f'check_{v}', ok, {'attempt': attempt, 'seconds': sec, 'score': verdict.get('score'), 'problems': verdict.get('problems', [])[:12]}, job_id)
             if ok:
                 # Good enough to publish. If the inspector still sees something worth improving, one more try; the better page is kept.
-                keep = f + f'.{attempt}'; shutil.copy(f, keep); shutil.copy(f + '.json', keep + '.json'); kept = (sid, keep, verdict.get('score') or 0); break
+                keep = f + f'.{attempt}'; shutil.copy(f, keep); shutil.copy(f + '.json', keep + '.json'); kept = (sid, keep, verdict.get('score') or 0)
+                rid = re.search(r'<meta name="rx-ref" content="([^"]+)"', open(keep, encoding='utf-8').read())
+                if rid and REFS.still_picked(rid.group(1)):      # live the moment it passes; it does not wait for its partner (step 4 below records it)
+                    rc, out, err, sec = cmd(['python3', 'runner/publish.py', sid, keep, lead_id, v], timeout=300)
+                    log(lead_id, f'live_{v}', rc == 0, {'seconds': sec, 'out': last_line(out or err)}, job_id)
+                break
             if kept: break
             problems = verdict.get('problems') or ['checker failed with no reason']
         if kept:
