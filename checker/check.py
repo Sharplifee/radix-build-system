@@ -289,7 +289,7 @@ def browse(html, site_id, other_pc_jpg):
                 d['sig'] = page.evaluate(PROBE, 'sig')
                 d['theme'] = {'has': d['content']['hasTheme']}
                 if d['content']['hasTheme']:
-                    th = "() => [document.documentElement.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), getComputedStyle(document.body).backgroundColor]"
+                    th = "() => [document.documentElement.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), getComputedStyle(document.body).backgroundColor, [...document.querySelectorAll('header,section,footer,[data-sec]')].map(e => { let n = e, c = ''; while (n && n.nodeType === 1) { c = getComputedStyle(n).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') break; n = n.parentElement } return [c + '|' + getComputedStyle(e).color, e.offsetHeight] })]"
                     s0 = page.evaluate(th)
                     try:
                         page.locator('#rxTheme').first.click(timeout=5000); page.wait_for_timeout(450)
@@ -358,6 +358,13 @@ def chk_layout(B):
     return result(not probs, 1 - 0.25 * len(probs), probs[:10])
 
 
+def repainted(s0, s1):
+    """The page body can keep its color while the parts on top of it change: what counts is whether the visitor sees it change."""
+    a, b = (s0[2] if len(s0) > 2 else []), (s1[2] if len(s1) > 2 else [])
+    if not a or len(a) != len(b): return False
+    return sum(x[1] for x, y in zip(a, b) if x[0] != y[0]) >= .3 * max(1, sum(x[1] for x in a))
+
+
 def chk_theme(B):
     probs = []; frac = 1.0; severe = False
     for k, d in B.items():
@@ -366,7 +373,7 @@ def chk_theme(B):
         if t.get('error'): probs.append(f'{k}: the switch could not be pressed: {t["error"]}'); frac -= .5; continue
         s0, s1, s2 = t['start'], t['flipped'], t['back']
         if s0[0] == s1[0]: probs.append(f'{k}: the switch does not change the theme (stays {s0[0]})'); frac -= .5; severe = True
-        elif s0[1] == s1[1]: probs.append(f'{k}: the theme flag flips but the page background stays {s0[1]}'); frac -= .4; severe = True
+        elif s0[1] == s1[1] and not repainted(s0, s1): probs.append(f'{k}: the theme flag flips but the page background stays {s0[1]}'); frac -= .4; severe = True
         if s2[0] != s0[0]: probs.append(f'{k}: pressing the switch twice does not come back to {s0[0]}'); frac -= .2
     pc = B.get('pc')
     for c in (pc or {}).get('contrast', []):
