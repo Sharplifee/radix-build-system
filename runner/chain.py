@@ -196,7 +196,10 @@ def chain(J, times):
         else: problems_by_v[v] = problems
 
     with concurrent.futures.ThreadPoolExecutor(2) as ex:      # both versions side by side, each from its own reference
-        for x in [ex.submit(version, v) for v in (os.environ.get('RX_ONLY') or 'ab')]: x.result()
+        for v, x in [(v, ex.submit(version, v)) for v in (os.environ.get('RX_ONLY') or 'ab')]:
+            try: x.result()
+            except Exception as e:      # one version running out of time or breaking never takes the other one down
+                problems_by_v[v] = [f'{type(e).__name__}: {str(e)[-200:]}']; log(lead_id, f'build_{v}', False, {'error': problems_by_v[v][0]}, job_id)
 
     # 4. Publish what passed; record links on the job and the lead's pipeline row.
     published = {}
