@@ -128,8 +128,7 @@ def notes():
 
 # ---------- which picked designs suit THIS business ----------
 MIN_FIT = 6      # out of 10. Under this a design would look wrong on the business
-ADAPT = ('hero', 'hero_text', 'headline_case', 'services', 'about', 'gallery', 'quotes', 'spacing', 'photo_treatment')
-PLAN = '''You are the art director at a studio that rebuilds websites for small local businesses. The studio owner has hand-picked the designs below; every site has to be built from one of them. Your job is to look at this one business and decide which of the picked designs would suit it best.
+PLAN = '''You are the art director at a studio that rebuilds websites for small local businesses. The studio owner has hand-picked the designs below, and each new page is written from scratch to follow one of them closely: its composition, scale, type, movement and the things people can do on it. Decide which of them this one business should follow.
 
 THE BUSINESS
 {biz}
@@ -137,17 +136,11 @@ THE BUSINESS
 THE PICKED DESIGNS (picture 1 shows the top of each one with its number{more})
 {refs}
 
-Look at the business first and picture the site its own customers would trust and enjoy: its mood, how formal or friendly it is, its price level, what its photos can and cannot carry, how much it has to say or list, who walks in the door. Then look for the design that gets there most naturally. The label a design was filed under is only where it was found, never a rule about who it is for. Do not favor a design because it is first, plain, safe, bold, or from the same trade; a design that would suit almost anyone is not automatically the one that suits this business best. Only a design's layout, lettering, colors, spacing and light/dark carry over. Its pictures, illustrations, products and logo do not, so never choose it for those.
+Look at the business first and picture the site its own customers would trust, enjoy and remember: its mood, how formal or friendly it is, its price level, what its photos can and cannot carry, how much it has to say or list, who walks in the door. Then look for the design whose way of presenting things gets there. The label a design was filed under is only where it was found, never a rule about who it is for. Do not favor a design because it is first, plain, safe, or from the same trade: bold designs are here because the owner wants bold sites. Its pictures, illustrations, products, logo and words do not carry over, so judge whether the design still works with this business's own photos and words.
 Give every design a fit from 0 to 10 for this business (6 or more means you would be happy to show the owner that site).
-Then choose up to three, best first, that suit it. The first two are the two versions the owner will compare, so they must look clearly different from each other; the third is a spare. If only one design suits, list it twice, with the second one adapted into a clearly different arrangement that also suits this business. If none does, choose none.
-For each one say how to adapt it to this business. Change what this business's photos, words, customers or mood call for, and keep what already works. Leave "adapt" empty when the design already fits. Allowed changes and values:
-{adapt}
-"cover" lays the headline over a photo: only when a photo could take it without words crossing a face, a person, a sign or lettering.
-Also for each: "accent": the color for this business's buttons and small highlights, as "#rrggbb". Use the business's own color when it has one (logo, sign, trucks, uniforms, storefront, the look of its products); otherwise a color that suits its trade and mood and sits well with the design. null keeps the design's own, right only when that color truly belongs to this business. "accent_why": a few words.
-Also for each: "deep": the color for the big dark or strongly colored areas (header, top of the page, footer), as "#rrggbb", dark enough for white words. When the design has a colored one (a green, a blue), it almost never belongs to this business: give the shade that suits this business's own colors and mood. null only when the design's is black, white or gray and that suits them.
-Also for each: "opens": "light" or "dark", whichever suits this business best, and "order": the best order for this business of "services","about","gallery","proof".
-JSON shape: {{"fit": {{"724": 4}}, "chosen": [{{"id": 724, "why": "one plain sentence about this business", "opens": "light", "order": ["services","about","gallery","proof"], "adapt": {{"photo_treatment": "natural"}}, "accent": "#b3412e", "accent_why": "the red of their sign", "deep": "#2a1512", "adapt_why": {{"photo_treatment": "their cakes need their real colors", "order": "few words, strong work"}}, "borrow": {{}}}}]}}
-"adapt_why" gives one short reason for every change in "adapt", and for the order when it differs from the design.{blocked}'''
+Then list every design with a fit of 6 or more, best first, up to six. If none suits, list none.
+For each: "why": one plain sentence about this business. "carry": the two or three things about that design that will do most for this business, and with which of its material. "accent": the color for this business's buttons and small highlights, as "#rrggbb": the business's own color when it has one (logo, sign, trucks, uniforms, storefront, the look of its products), otherwise one that suits its trade and mood and sits well with the design; null only when the design's own color truly belongs to this business. "accent_why": a few words. "deep": the color for large dark or strongly colored areas, as "#rrggbb", dark enough for white words, in this business's own shade; null only when the design's is black, white or gray and that suits them.{said}
+JSON shape: {{"fit": {{"724": 4}}, "chosen": [{{"id": 724, "why": "...", "carry": "...", "accent": "#b3412e", "accent_why": "the red of their sign", "deep": "#2a1512"}}]}}'''
 
 
 def _sheet(pics, w=420, h=300, cols=4):
@@ -188,10 +181,14 @@ def plan(F):
     from PIL import Image
     refs = live()
     if not refs: raise NoPicks('no designs are picked right now. Pick some in the Radix reference library first')
-    recs = {str(r['id']): study(r) for r in refs}
+    from design import blueprint as BP
+    bps = {str(r['id']): BP.get(r) for r in refs}
     def load(u): return Image.open(io.BytesIO(urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'radix-builder/1.0'}), timeout=40).read())).convert('RGB')
     from design import trace as TR
-    said = {k: v for k, v in notes().items() if k in recs}; avoid = {k: {l for l, w in v.items() if w == 'avoid'} for k, v in said.items()}
+    said = {k: v for k, v in notes().items() if k in bps}; used = {}; me = str((F.get('lead') or {}).get('id') or '')
+    for r in _db('radix_design_picks?select=lead_id,ref_ids&order=picked_at.desc&limit=10') or []:
+        if r['lead_id'] != me:
+            for x in r['ref_ids']: used[str(x)] = used.get(str(x), 0) + 1
     biz, photos = _describe(F); order = refs[:]
     random.Random(biz).shuffle(order)          # no design gets an edge from always being listed first
     pics = [_sheet([(r['id'], load(r.get('screenshot') or r['full_screenshot'])) for r in order])]
@@ -206,21 +203,22 @@ def plan(F):
     if mine: pics.append(_sheet(mine, 300, 240))
     lines = []
     for r in order:
-        c = recs[str(r['id'])]
-        lines.append(f"{r['id']}: found under \"{r['search_label']}\". {c.get('feel')} {str(r.get('description') or '')[:260]} | opens {'dark' if SE.dark(c['colors']['bg']) else 'light'}, top: {c['hero']}, headline: {c['headline_font']} {c['headline_case']}, photos: {c['photo_treatment']}, accent {c['colors']['accent']}"
-                     + ''.join(f" | the studio owner {'LOVES' if w == 'love' else 'BLOCKED'} its {TR.LAYERS[l][0].lower()} ({TR.say(l, c)[:90]})" for l, w in (said.get(str(r['id'])) or {}).items() if l in TR.LAYERS))
-    allowed = '\n'.join(f'"{k}": ' + ' | '.join(v for v, _ in SE.FIELDS[k]) for k in ADAPT); ids = set(recs)
-    def kept_out(x):      # a blocked part has to come from another picked design where it is not blocked
-        b = x.get('borrow') or {}; mine_ = avoid.get(str(x.get('id')), set()) & set(TR.LAYERS)
-        return isinstance(b, dict) and set(b) == mine_ and all(str(v) in ids and str(v) != str(x['id']) and k not in avoid.get(str(v), set()) for k, v in b.items())
+        k = str(r['id']); sig = re.findall(r'(?m)^\W*\d\W+(.{8,140}?)\**\s*$', bps[k]['text'][bps[k]['text'].find('SIGNATURE'):][:9000])[:8]
+        lines.append(f"{k} : {str(r.get('description') or '')[:380]}\n   what makes it itself: " + '; '.join(x.strip(' *') for x in sig)
+                     + ''.join(f"\n   the studio owner {'LOVES' if w == 'love' else 'does NOT want'} its {TR.LAYERS[l][0].lower()}" for l, w in (said.get(k) or {}).items() if l in TR.LAYERS))
+    ids = set(bps)
     def ok(d):
         ch = d.get('chosen')
-        return isinstance(ch, list) and isinstance(d.get('fit'), dict) and set(map(str, d['fit'])) >= ids and len(ch) <= 3 and len({(str(x.get('id')), json.dumps(x.get('adapt') or {}, sort_keys=True)) for x in ch}) == len(ch) and all(
-            str(x.get('id')) in ids and x.get('opens') in ('light', 'dark') and sorted(x.get('order') or []) == sorted(SE.BLOCKS) and
-            all(k in ADAPT and v in {o for o, _ in SE.FIELDS[k]} for k, v in (x.get('adapt') or {}).items()) and (x.get('accent') is None or SE.HEX.match(str(x['accent']))) and (x.get('deep') is None or SE.HEX.match(str(x['deep']))) and kept_out(x) for x in ch)
-    a, info = ai.ask_json(PLAN.format(blocked=('\nThe studio owner has blocked parts of some designs. If you choose one of those, "borrow" must name, for each blocked part, the id of another design above to take that part from instead, by what goes well together: {"photos": 734}. Part names: ' + ', '.join(f'{k} = {t}' for k, (t, _) in TR.LAYERS.items()) + '. Leave "borrow" empty for the others.') if any(avoid.values()) else ' Leave "borrow" empty.', biz=biz, refs='\n'.join(lines), adapt=allowed, more='; picture 2 shows photos this business already has' if mine else ''), pics, valid=ok, timeout=200, best=True)
+        return isinstance(ch, list) and isinstance(d.get('fit'), dict) and set(map(str, d['fit'])) >= ids and len(ch) <= 6 and len({str(x.get('id')) for x in ch}) == len(ch) and all(
+            str(x.get('id')) in ids and all(x.get(k) is None or SE.HEX.match(str(x[k])) for k in ('accent', 'deep')) for x in ch)
+    a, info = ai.ask_json(PLAN.format(said=' Parts the owner does not want from a design are left out of the page that follows it.' if said else '', biz=biz, refs='\n'.join(lines), more='; picture 2 shows photos this business already has' if mine else ''), pics, valid=ok, timeout=240, best=True)
     fit = {k: float(v) for k, v in ((str(k), v) for k, v in a['fit'].items()) if k in ids}
-    got = [{'id': str(x['id']), 'fit': fit[str(x['id'])], 'why': str(x.get('why') or '')[:300], 'opens': x['opens'], 'order': x['order'], 'adapt': x.get('adapt') or {}, 'accent': x.get('accent'), 'deep': x.get('deep'), 'adapt_why': {**(x.get('adapt_why') if isinstance(x.get('adapt_why'), dict) else {}), **({'colors': 'Buttons and highlights: ' + str(x.get('accent_why') or 'fitted to this business')[:120]} if x.get('accent') else {})}, 'borrow': {k: str(v) for k, v in (x.get('borrow') or {}).items()}} for x in a['chosen'] if fit[str(x['id'])] >= MIN_FIT]
+    got = [{'id': str(x['id']), 'fit': fit[str(x['id'])], 'why': (str(x.get('why') or '') + ' ' + str(x.get('carry') or '')).strip()[:900], 'accent': x.get('accent'), 'deep': x.get('deep'),
+            'adapt_why': {'colors': 'Buttons and highlights: ' + str(x.get('accent_why') or 'fitted to this business')[:120]} if x.get('accent') else {},
+            'leave_out': [TR.LAYERS[l][0] for l, w in (said.get(str(x['id'])) or {}).items() if w == 'avoid' and l in TR.LAYERS]} for x in a['chosen'] if fit[str(x['id'])] >= MIN_FIT]
+    # two sites from this studio must not look like siblings: a design other recent sites already follow has to suit this one clearly better to be used again
+    got.sort(key=lambda x: used.get(x['id'], 0) * 1.5 - x['fit']); got = got[:3]
+    if got and me: _db('radix_design_picks?on_conflict=lead_id', 'POST', {'lead_id': me, 'ref_ids': [x['id'] for x in got[:2]], 'picked_at': __import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat()}, 'resolution=merge-duplicates,return=minimal')
     if not got:
         L = F.get('lead') or {}
         raise NoPicks(f"none of the {len(refs)} picked designs suits {L.get('name') or 'this business'} ({(F.get('business') or {}).get('type_read') or L.get('niche') or 'type not known'}). It needs a design pick closer to it")
@@ -228,45 +226,20 @@ def plan(F):
     return got
 
 
-REFIT = '''A page for this small business was built from a design and then turned down by the person who inspected it. Decide which layout settings to change so the next try fixes it, keeping the spirit of the design. Change nothing that is not part of the problem; if the settings cannot fix it, change nothing.
-
-THE BUSINESS
-{biz}
-
-WHY IT WAS TURNED DOWN
-{probs}
-
-SETTINGS NOW
-{now}
-
-Allowed changes and values:
-{allowed}
-JSON shape: {{"adapt": {{"hero": "split"}}, "why": "short"}}'''
-
-def refit(F, rec, x, problems):
-    """The last try was turned down: let someone read why and adjust the design, instead of building the same page again."""
-    from rolodex import ai
-    now = {k: (x.get('adapt') or {}).get(k, rec[k]) for k in ADAPT}
-    a, _ = ai.ask_json(REFIT.format(biz=_describe(F)[0][:3000], probs='\n'.join('- ' + str(p)[:300] for p in problems[:10]), now=json.dumps(now), allowed='\n'.join(f'"{k}": ' + ' | '.join(v for v, _ in SE.FIELDS[k]) for k in ADAPT)),
-                       valid=lambda d: isinstance(d.get('adapt'), dict) and all(k in ADAPT and v in {o for o, _ in SE.FIELDS[k]} for k, v in d['adapt'].items()))
-    return {**x, 'adapt': {**(x.get('adapt') or {}), **a['adapt']}, 'adapt_why': {**(x.get('adapt_why') or {}), **{k: 'changed after the first try was turned down: ' + str(a.get('why') or '')[:140] for k in a['adapt']}}, 'why': x['why'] + (f" (changed after a turned-down try: {str(a.get('why') or '')[:120]})" if a['adapt'] else '')}
+def siblings(ref_id, lead_id):
+    """How other sites that follow this design already look, so the next one is not their twin."""
+    out = []
+    for t in _db(f'radix_design_traces?select=lead_id,trace&ref_ids=cs.{{{ref_id}}}&lead_id=neq.{lead_id}&order=built_at.desc&limit=3') or []:
+        out.append(' '.join(f"{l['title']}: {l['now']}" for l in (t['trace'] or {}).get('layers', []) if l.get('key') in ('top', 'headline', 'body', 'offers', 'about', 'motion', 'order'))[:900])
+    return out
 
 
-def choose(F, version, other=False, ready=None, problems=None):
-    """The style for version a or b, from a plan already made for this lead (ready) or a new one. problems: why the last try was turned down."""
+def choose(F, version, other=False, ready=None):
+    """The picked design version a or b follows, from a plan already made for this lead (ready) or a new one."""
     refs = {str(r['id']): r for r in live()}
-    said = notes(); off = lambda i, l: (said.get(str(i)) or {}).get(l) == 'avoid'
-    fine = lambda x: x['id'] in refs and all(l in (x.get('borrow') or {}) for l, w in (said.get(x['id']) or {}).items() if w == 'avoid') and all(b in refs and not off(b, l) for l, b in (x.get('borrow') or {}).items())
-    p = ready if ready and all(fine(x) for x in ready) else plan(F)        # a design or a part of one turned off since: decide again
-    n = 2 if other else 0 if version == 'a' else 1
-    x = p[n] if n < len(p) else p[n % len(p)]; again = n >= len(p) and len(p) < 3    # fewer suitable looks than needed: the same design turned round
-    ref = refs.get(x['id'])
-    if not ref: raise RuntimeError('the chosen design was turned off just now')
-    base = study(ref); recs = {b: study(refs[b]) for b in (x.get('borrow') or {}).values()}
-    from design import trace as TR
-    rec = TR.borrow(base, x, recs)
-    if problems and not other: x = refit(F, rec, x, problems)
-    return SE.make(ref, rec, flip=again, adapt=x), ref, {**x, '_base': base, '_recs': recs, '_refs': {b: refs[b] for b in recs}}
+    p = ready if ready and all(x['id'] in refs for x in ready) else plan(F)        # one was turned off since: decide again
+    n = 2 if other else 0 if version == 'a' else 1; x = p[n] if n < len(p) else {**p[n % len(p)], 'again': True}
+    return refs[x['id']], x
 
 
 if __name__ == '__main__':
@@ -283,7 +256,7 @@ if __name__ == '__main__':
             if F.get('builder_ready') is False or t in seen or not t: continue
             seen.add(t); n += 1
             if n > 40: break
-            try: print('DECIDE', (F.get('lead') or {}).get('name'), '|', t, '|', json.dumps([{k: x[k] for k in ('id', 'fit', 'why', 'opens', 'adapt')} for x in plan(F)[:2]]))
+            try: print('DECIDE', (F.get('lead') or {}).get('name'), '|', t, '|', json.dumps([{k: x[k] for k in ('id', 'fit', 'why')} for x in plan(F)[:2]]))
             except NoPicks as ex: print('DECIDE', (F.get('lead') or {}).get('name'), '|', t, '| STOP', ex)
             except Exception as ex: print('DECIDE', (F.get('lead') or {}).get('name'), '|', t, '| ERROR', str(ex)[:200])
         sys.exit(0)

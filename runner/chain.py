@@ -16,7 +16,7 @@ H = {'apikey': K, 'Authorization': 'Bearer ' + K, 'Content-Type': 'application/j
 RUN_URL = (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
            if os.environ.get('GITHUB_RUN_ID') else None)
 FACT_MAX_AGE_DAYS = 30
-STEP_TIMEOUT = 15 * 60          # one contract command may take at most 15 minutes
+STEP_TIMEOUT = 50 * 60          # writing a whole page and correcting it takes a while
 q = lambda s: urllib.parse.quote(str(s), safe='')
 
 class Final(Exception):
@@ -233,7 +233,7 @@ def queue_lead(lead_id):
     except RuntimeError: return api(f'/rest/v1/radix_build_jobs?select=id&lead_id=eq.{q(lead_id)}&status=in.(queued,reading,building,checking)')[0]['id']
 
 def plan(n):
-    rec = api('/rest/v1/rpc/radix_requeue_stuck', 'POST', {'stale_minutes': 30}) or []
+    rec = api('/rest/v1/rpc/radix_requeue_stuck', 'POST', {'stale_minutes': 190}) or []
     for r in rec: log(r['lead_id'], 'stuck_recovered', r['new_status'] == 'queued', {'new_status': r['new_status']}, r['job_id'])
     ids = [r['id'] for r in api(f'/rest/v1/radix_build_jobs?select=id&status=eq.queued&order=requested_at.asc&limit={int(n)}') or []]
     print(json.dumps(ids)); sys.stderr.write(f'recovered {len(rec)} stuck, {len(ids)} queued picked\n')

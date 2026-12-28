@@ -354,143 +354,53 @@ def fit_style(i):
     if i.get('ground'): return f' style="object-fit:contain;background:{i["ground"]}"'
     return ' style="object-position:50% 16%"' if i['h'] > i['w'] * 1.08 else ''      # upright photos are mostly people: keep the faces
 
-HERO_MIN_W, ABOUT_MIN_W, GAL_MIN_W, HALF_HERO_MIN_W = 1240, 760, 520, 540
+def rating_of(F, lead, c):
+    biz = F.get('business') or {}; r, n = biz.get('rating') or lead.get('rating'), biz.get('reviews') or lead.get('reviews')
+    if c.get('show_rating') is False or not (r and n): return {}      # the editor judged the owner would not want it shown
+    r = float(r); star = 'M10 1.6l2.5 5.3 5.8.8-4.2 4 1 5.7L10 14.7l-5.1 2.7 1-5.7-4.2-4 5.8-.8z'      # stars drawn as one picture, filled exactly as far as the rating goes
+    five = ''.join(f'<path transform="translate({k * 22})" d="{star}"/>' for k in range(5))
+    return {'rating': f'{r:.1f}', 'nrev': f'{int(n):,} Google reviews', 'stars': f'<svg class="rx-stars" viewBox="0 0 108 20" role="img" aria-label="{r:.1f} out of 5 stars"><g class="off" opacity=".25">{five}</g><g class="on" clip-path="url(#rxsc)">{five}</g><clipPath id="rxsc"><rect width="{(int(r) + (r % 1)) * 22 - (2 if r == int(r) else 0):.1f}" height="20"/></clipPath></svg>'}
 
-def render_design(F, st, c, imgs, logo, sid, logo_orig=None):
-    brief = F.get('brief') or {}; names = brief.get('names') or {'offer': 'Services', 'photos': 'Photos', 'about': 'About'}
-    rec, tones = st['rec'], st['tones']
-    lead = F.get('lead') or {}
-    name = clean_name(lead.get('name') or F.get('site_name') or F.get('title'))
+def design_page(a, F, c, imgs, logo, logo_orig, sid, ref, x, detail, draft, told):
+    """The page itself: written for this one business around its reference (builder/author.py)."""
+    import subprocess, author
+    from design import blueprint as BP, trace as TR
+    from reader.understand import for_prompt
+    brief = F['brief']; lead = F.get('lead') or {}; name = clean_name(lead.get('name') or F.get('site_name') or F.get('title'))
     phone_txt, phone_d = fmt_phone(lead.get('phone') or next(iter(F.get('phones') or []), ''))
     if phone_d and phone_d not in FX.phone_set(F): phone_txt = phone_d = None
-    email = brief.get('email') if brief else (F.get('emails') or [None])[0]
-    addr = lead.get('address') or (F.get('business') or {}).get('address'); city = lead.get('city')
-    maps = google_listing(F); acts = actions(F, phone_txt, phone_d, email, maps); one = acts[0]; two = acts[1] if len(acts) > 1 else None
-    def btn(a, track, cls='primary'):
-        out = ' target="_blank" rel="noopener"' if a['href'].startswith('http') else ''
-        return f'<a class="rx-btn rx-btn-{cls}" data-track="{track}" href="{e(a["href"])}"{out}>{e(a["label"])}</a>'
-    hours = hours_rows(F)
-    social = [(SOC_NAMES.get(k, k.title()), k, v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')]
-    # sharp enough for where it is shown (checker: 0.9x on PC, 1.4x on phone)
-    hero = rec['hero']; big = lambda i: i['w'] >= i['h'] and i['w'] >= HERO_MIN_W; half = lambda i: i['w'] >= HALF_HERO_MIN_W and i['w'] >= i['h'] * .55
-    tops = sorted((i for i in imgs if i.get('top')), key=lambda i: i['top'])      # the ones judged strong enough to come first
-    hero_img = next((i for i in tops if big(i)), None)
-    if not hero_img or (hero in ('split', 'offset') and half(tops[0])):     # the best one can stand beside the words even when it is too small to fill the screen
-        small = next((i for i in tops if half(i)), None)
-        if small and (not hero_img or hero in ('split', 'offset')): hero_img = small
-        if hero_img and not big(hero_img) and hero not in ('split', 'offset'): hero = 'split'
-    if hero == 'cover' and hero_img and not hero_img.get('calm'):      # words never sit on faces or signs
-        calm = next((i for i in tops if big(i) and i.get('calm')), None)
-        if calm: hero_img = calm
-        else: hero = 'split'
-    rest = [i for i in imgs if i is not hero_img and i['w'] >= GAL_MIN_W]
-    about_img = next((i for i in rest if i['w'] >= ABOUT_MIN_W), None)
-    gallery = [i for i in rest if i is not about_img]
-    if len(gallery) < 6 or rec['gallery'] in ('wide', 'collage'): gallery = [i for i in gallery if i['w'] >= 700]      # two across needs a sharper photo than three across
-    gallery = gallery[:next((n for n in (12, 9, 6, 4, 3, 2) if len(gallery) >= n), 0)]
-    if rec['gallery'] in ('wide', 'mosaic'):      # the big places go to wide, sharp photos
-        gallery.sort(key=lambda i: not (i['w'] >= 1150 and i['w'] >= i['h'] * 1.2))
-    gal_style = rec['gallery'] if len(gallery) in (3, 6, 9, 12) and not (rec['gallery'] == 'wide' and len(gallery) > 6) else 'grid'
-    need_big = {'wide': 2 if len(gallery) > 3 else 1, 'mosaic': 1, 'collage': 0}.get(gal_style, 0)
-    if any(i['w'] < 1150 or i['w'] < i['h'] * 1.05 for i in gallery[:need_big]): gal_style = 'grid'
-    if gal_style == 'wide' and len(gallery) > 3: gallery.insert(3, gallery.pop(1))
-    about_look = rec['about']
-    if about_look in ('centered', 'columns') and about_img and not (about_img['w'] >= 1150 and about_img['w'] >= about_img['h'] * 1.2):
-        about_look = 'media-right'
-    k = 1 if len(c['headline']) <= 20 else .88 if len(c['headline']) <= 32 else .7 if len(c['headline']) <= 50 else .52
-    t = lambda b: 't-' + tones[b]
-    def img(i, eager=False):
-        return f'<img src="{e(i["url"])}" data-orig="{e(i["src"])}" width="{i["w"]}" height="{i["h"]}" alt="{e(i.get("alt") or name)}" {"fetchpriority=high" if eager else "loading=lazy"} decoding="async"{fit_style(i)}>'
-    nav_l = {}; blocks = {}; top = ''; end = ''
-    if c.get('people') and re.search(r'(?i)meet|team|people|staff|attorneys', names['about']): names = {**names, 'about': 'About'}      # the team has its own part
-    label = brief.get('label') or (lead.get('niche') or '').title()
-    eyebrow = ' · '.join(x for x in [label, city] if x)
-    biz = F.get('business') or {}; rating = biz.get('rating') or lead.get('rating'); nrev = biz.get('reviews') or lead.get('reviews')
-    if c.get('show_rating') is False: rating = None      # the editor judged the owner would not want it shown
-    rt = ''
-    if rating and nrev:
-        r = float(rating)      # stars drawn as one picture, filled exactly as far as the rating goes
-        star = 'M10 1.6l2.5 5.3 5.8.8-4.2 4 1 5.7L10 14.7l-5.1 2.7 1-5.7-4.2-4 5.8-.8z'
-        five = ''.join(f'<path transform="translate({n * 22})" d="{star}"/>' for n in range(5))
-        rt = (f'<div class="rx-rating"><span class="rx-rating-num">{r:.1f}</span><svg class="rx-stars" viewBox="0 0 108 20" role="img" aria-label="{r:.1f} out of 5 stars">'
-              f'<g class="off">{five}</g><g class="on" clip-path="url(#rxsc)">{five}</g><clipPath id="rxsc"><rect width="{(int(r) + (r % 1)) * 22 - (2 if r == int(r) else 0):.1f}" height="20"/></clipPath></svg><span class="rx-rating-note">from {int(nrev):,} Google reviews</span></div>')
-    top = (f'<section class="rx-hero h-{hero} f-{rec["hero_frame"]} p-{rec["hero_text"]} {rec["hero_height"]} {t("hero")}{" rx-has-media" if hero_img else ""}" id="top" data-sec="hero"><div class="rx-wrap rx-hero-in"><div class="rx-hero-text">'
-                 + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h1 style="--k:{k}">{e(c["headline"])}</h1>'
-                 + (f'<p class="rx-lead">{e(c["subhead"])}</p>' if c['subhead'] else '')
-                 + '<div class="rx-actions">' + btn(one, 'cta-hero') + (btn(two, 'cta-second', 'ghost') if two else '')
-                 + '</div>' + rt + '</div>' + (f'<figure class="rx-hero-media">{img(hero_img, True)}</figure>' if hero_img else '') + '</div></section>')
-    def offers(rows, sec, title, eyebrow, look, tone):
-        plain = sum(bool(x.get('desc')) for x in rows) * 2 < len(rows)      # mostly names: small boxes, not big empty ones
-        if len(rows) > 9 and look in ('cards', 'tiles'): look = 'lines'     # a real menu or price list reads as a list
-        shown = any(x.get('img') for x in rows)
-        if shown: rows = [{**x, 'desc': x['desc'] if len(x.get('desc') or '') <= 90 else ''} for x in rows]      # the long story is on the product's own page
-        if shown: rows, look, plain = sorted(rows, key=lambda x: not x.get('img')), 'shop', False
-        price = lambda x: f'<span class="rx-price">{e(x["price"])}</span>' if x.get('price') else ''
-        cards = ''.join('<article class="rx-svc">' + (f'<figure class="rx-prod">{img(x["img"])}</figure>' if x.get('img') else '') + f'<h3{" class=has-price" if x.get("price") else ""}><span>' + (f'<a data-track="product" href="{e(x["href"])}" target="_blank" rel="noopener">' if x.get("href") else "") + f'{e(x["name"]).replace("/", "/<wbr>")}' + ("</a>" if x.get("href") else "") + f'</span>{price(x)}</h3>' + (f'<p>{e(x["desc"])}</p>' if x.get('desc') else '') + '</article>' for x in rows)
-        return (f'<section class="rx-services s-{look} t-{tone}" id="{sec}" data-sec="{sec}"><div class="rx-wrap"><div class="rx-head">' + (f'<p class="rx-eyebrow">{e(eyebrow)}</p>' if eyebrow else '') + f'<h2>{e(title)}</h2></div><div class="rx-svc-grid{" b5-plain" if plain else ""}">{cards}</div></div></section>')
-    if c['services']:
-        nav_l['services'] = names['offer']
-        blocks['services'] = offers(c['services'], 'services', names['offer'], 'What we do' if names['offer'] == 'Services' else '', rec['services'], tones['services'])
-    ticks = ('<ul class="b5-ticks">' + ''.join(f'<li>{e(h)}</li>' for h in c['highlights']) + '</ul>') if c['highlights'] else ''
-    if c['about'] or ticks:
-        nav_l['about'] = names['about']
-        blocks['about'] = (f'<section class="rx-about a-{about_look} {t("about")}{" rx-has-media" if about_img else ""}" id="about" data-sec="about"><div class="rx-wrap rx-about-in"><div class="rx-about-text">'
-                     f'<p class="rx-eyebrow">{e(name)}</p><h2>{e(names["about"] if names["about"] != "About" else "About " + name)}</h2><div class="b5-txt">' + ''.join(f'<p>{e(x)}</p>' for x in c['about']) + f'{ticks}</div></div>'
-                     + (f'<figure class="rx-about-media">{img(about_img)}</figure>' if about_img else '') + '</div></section>')
-    if c.get('more'):
-        nav_l['more'] = c['more']['title']
-        blocks['more'] = offers(c['more']['items'], 'more', c['more']['title'], '', 'lines' if rec['services'] != 'lines' else 'columns', 'base')
-    if c.get('people'):
-        if any(p.get('img') for p in c['people'][1:]): c['people'].sort(key=lambda p: not p.get('img'))
-        nav_l['people'] = 'Meet the team' if len(c['people']) > 1 else 'Meet ' + c['people'][0]['name'].split()[0]
-        faces = any(p.get('img') for p in c['people'])
-        cards = ''.join('<article class="rx-person">' + (f'<figure>{img(p["img"])}</figure>' if p.get('img') else f'<figure class="rx-mono" aria-hidden="true"><svg viewBox="0 0 100 115"><text x="50" y="60" text-anchor="middle" dominant-baseline="central">{e(initials(p["name"]))}</text></svg></figure>' if faces else '') + f'<h3>{e(p["name"])}</h3>' + (f'<p class="rx-role">{e(p["role"])}</p>' if p['role'] else '') + (f'<p>{e(p["desc"])}</p>' if p['desc'] else '') + '</article>' for p in c['people'])
-        blocks['people'] = f'<section class="rx-people t-base" id="people" data-sec="people"><div class="rx-wrap"><div class="rx-head"><h2>{e(nav_l["people"])}</h2></div><div class="rx-ppl{" told" if any(p["desc"] for p in c["people"]) else ""}" style="--n:{len(c["people"]) if len(c["people"]) in (2, 3, 4, 5) else 1 if len(c["people"]) == 1 else 3 if len(c["people"]) in (6, 9) else 4}">{cards}</div></div></section>'
-        if re.search(r'(?i)team|people|staff|attorney|meet', names['photos']): names = {**names, 'photos': 'Photos'}
-    if gallery:
-        nav_l['gallery'] = names['photos']
-        blocks['gallery'] = (f'<section class="rx-gallery g-{gal_style} {t("gallery")}" id="gallery" data-sec="gallery"><div class="rx-wrap"><div class="rx-head"><h2>{e(names["photos"])}</h2></div>'
-                     f'<div class="b5-gal n{len(gallery)}">' + ''.join(f'<figure>{img(i)}</figure>' for i in gallery) + '</div></div></section>')
-    if c['reviews']:      # the Google rating stands at the top of the page, never over quotes that came from somewhere else
-        q = ''.join(f'<blockquote class="rx-quote{" short" if len(x["quote"]) < 170 else ""}">\u201c{e(x["quote"])}\u201d' + (f'<cite>{e(x["who"])}</cite>' if x.get('who') else '') + '</blockquote>' for x in c['reviews'])
-        blocks['proof'] = (f'<section class="rx-proof q-{rec["quotes"]} {t("proof")}" id="reviews" data-sec="proof"><div class="rx-wrap rx-proof-in"><div class="rx-head"><h2>What people say</h2></div>' + (f'<div class="rx-quotes">{q}</div>' if q else '') + '</div></section>')
-    if phone_d or addr or hours or email:
-        nav_l['contact'] = 'Contact'
-        tbl = ''.join(f'<tr><th>{e(d)}</th><td>{e(t)}</td></tr>' for d, t in hours)
-        end = (f'<section class="rx-contact {t("contact")}" id="contact" data-sec="contact"><div class="rx-wrap rx-contact-in"><div class="rx-contact-main"><div>'
-                     + '<h2>Get in touch</h2>'
-                     + (f'<a class="rx-phone" data-track="phone" href="tel:+1{phone_d}">{e(phone_txt)}</a>' if phone_d else '') + '</div><div>'
-                     + ((f'<p class="rx-contact-line"><a data-track="address" href="{e(maps)}" target="_blank" rel="noopener">{e(addr)}</a></p>' if maps else f'<p class="rx-contact-line">{e(addr)}</p>') if addr else '')
-                     + (f'<p class="rx-contact-line"><a data-track="email" href="mailto:{e(email)}">{e(email)}</a></p>' if email else '')
-                     + '<div class="rx-actions">' + btn(one, 'cta-contact') + (btn(two, 'cta-contact-second', 'ghost') if two else '')
-                     + '</div></div></div>' + (f'<div class="rx-hours"><h3>Hours</h3><table>{tbl}</table></div>' if tbl else '') + '</div></section>')
-    soc = ''.join(f'<a data-track="link-{slug(k)}" href="{e(u)}" target="_blank" rel="noopener">{e(n)}</a>' for n, k, u in social)
-    order = [b for b in st['order'] if b in blocks]
-    if 'more' in blocks and 'more' not in order: order.append('more')
-    if 'people' in blocks: order.insert(order.index('about') + 1 if 'about' in order else len(order), 'people')
-    parts = [top] + [blocks[b] for b in order] + [end]
-    navhtml = ''.join(f'<a data-track="nav-{n}" href="#{n}">{e(nav_l[n])}</a>' for n in [*order, 'contact'] if n in nav_l)
-    wide = bool(logo) and logo_ratio(logo) >= 1.55      # a wide logo already spells the name out
-    logo_html = f'<img class="rx-logo{" wide" if wide else ""}" src="{e(logo)}" data-orig="{e(logo_orig or logo)}" alt="{e(name) if wide else ""}">' if logo else ''
-    gcss = st['google']
+    email = brief.get('email'); maps = google_listing(F); names = brief.get('names') or {'offer': 'Services', 'photos': 'Photos', 'about': 'About'}
+    if c.get('people') and re.search(r'(?i)meet|team|people|staff|attorneys', names['about']): names = {**names, 'about': 'About'}
+    extra = {'name': name, 'label': brief.get('label') or (lead.get('niche') or '').title(), 'city': lead.get('city'), 'names': names, 'hours': hours_rows(F), 'phone': phone_txt, 'phone_link': phone_d and f'tel:+1{phone_d}',
+             'address': lead.get('address') or (F.get('business') or {}).get('address'), 'map': maps, 'email': email, 'actions': actions(F, phone_txt, phone_d, email, maps)[:2],
+             'social': [(SOC_NAMES.get(k, k.title()), v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')][:6], **rating_of(F, lead, c)}
+    t, must = author.tokens(F, c, imgs, logo, extra); origins = {i['url']: i['src'] for i in imgs}
+    for r in [*(c.get('services') or []), *(c.get('people') or [])]:
+        if r.get('img'): origins[r['img']['url']] = r['img']['src']
+    if logo: origins[logo] = logo_orig or logo
+    ratio = logo_ratio(logo) if logo else 0
     tracker = open(os.path.join(ROOT, 'tracker', 'tracker.js')).read().replace('</', '<\\/')
-    desc = c['subhead'] or F.get('description') or ''
-    og = f'<meta property="og:image" content="{e(hero_img["url"])}">' if hero_img else ''
-    title = name + (f' | {label} in {city}' if city and label else '')
-    return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{e(title)}</title><meta name="description" content="{e(desc)}"><meta name="robots" content="noindex">'
-            f'<meta property="og:title" content="{e(name)}">{og}<meta name="rx-style" content="{e(st["id"])}"><meta name="rx-ref" content="{e(st["ref"])}">'
-            f'<script>{THEME_JS % st["native"]}</script>'
-            + (f'<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{e(gcss)}">' if gcss else '')
-            + f'<style>\n{st["css"]}</style></head><body class="{st["body"]}">'
-            f'<header class="rx-header {t("hero")}" data-sec="header"><div class="rx-wrap rx-bar"><a class="rx-brand" href="#top" data-track="brand">{logo_html}{'' if wide else f'<span class="b5-name">{e(name)}</span>'}</a>'
-            f'<nav class="rx-nav">{navhtml}</nav><button class="rx-theme" id="rxTheme" type="button" data-track="theme-switch" aria-label="Switch light and dark">{THEME_ICON}</button>'
-            + btn({**one, 'label': one['short']}, 'cta-top') + '</div></header><main>'
-            + ''.join(parts) +
-            f'</main><footer class="rx-footer {t("footer")}" data-sec="footer"><div class="rx-wrap rx-footer-in"><div class="rx-footer-name">{e(name)}</div>'
-            f'<nav class="rx-social">{soc}</nav><p class="rx-credit">Site preview by Williams &amp; Co\u2122</p></div>' + (f'<div class="rx-wrap rx-legal">' + ''.join(f'<p>{e(x)}</p>' for x in c['legal']) + '</div>' if c.get('legal') else '') + '</footer>'
-            + btn(one, 'cta-callbar').replace('class="rx-btn rx-btn-primary"', 'class="b5-callbar"') +
-            f'<script>{SWITCH_JS}</script><script data-site="{e(sid)}">{tracker}</script></body></html>')
+    title = name + (f" | {extra['label']} in {extra['city']}" if extra['city'] and extra['label'] else '')
+    head = (f'<title>{e(title)}</title><meta name="description" content="{e(c["subhead"] or F.get("description") or "")}"><meta name="robots" content="noindex"><meta property="og:title" content="{e(name)}">'
+            + (f'<meta property="og:image" content="{e(imgs[0]["url"])}">' if imgs else '') + f'<meta name="rx-style" content="ref-{e(ref["id"])}"><meta name="rx-ref" content="{e(ref["id"])}">')
+    make = lambda p: author.page(p, t, head, THEME_JS, SWITCH_JS, tracker, sid, origins)
+    C = FX.corpus(F)
+    def machine(html_text):
+        f = a.out + '.look.html'; open(f, 'w', encoding='utf-8').write(html_text); out = final_check(html_text, F, sid, C)
+        try:
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'checker', 'check.py'), '--lead', a.lead, '--version', a.version, '--file', f, '--no-vision', '--no-save', '--site-id', sid], capture_output=True, text=True, timeout=400, cwd=ROOT)
+            out += [p for p in json.loads(r.stdout.strip().splitlines()[-1])['problems'] if not re.match(r'a_b_differ|purpose|look|score |note:', p)]
+        except Exception as ex: out.append('the inspector could not run: ' + str(ex)[:100])
+        return list(dict.fromkeys(out))
+    bp = BP.get(ref); photos = REFS._describe(F)[0].split('Its own words:')[0]
+    sib = REFS.siblings(ref['id'], a.lead); other = 'Do it differently from the other version of this site, which follows the same reference: another opening, another order, other signature moves in front.' if x.get('again') else ''
+    if sib: other += '\nOther businesses already have pages that follow this same reference. Yours must not look like their twin: lead with other signature moves, other typefaces of the same character, another order and another way of listing. What theirs do:\n- ' + '\n- '.join(sib)
+    page, parts, info = author.write(make, t, must, imgs, (f'{ratio:.1f} times as wide as tall' + (' and it already spells out the name' if ratio >= 1.55 else '')) if logo else '', bp, '; '.join(bp['names']), photos, x, name,
+                                     {k: v[0] for k, v in TR.LAYERS.items()}, machine, draft, told, other, 2 if draft else 3)
+    detail['design'] = info
+    try: src = json.loads(parts['SOURCES'][parts['SOURCES'].index('{'):parts['SOURCES'].rindex('}') + 1])
+    except Exception: src = {}
+    return page, parts, src
 
 REQUIRED = ['id="rxTheme"', 'data-sec="', 'data-track="']
 from checker.rules import NOTICE_RX as NOTICE   # one rule for both: a bakery selling cookies is not a cookie banner
@@ -539,8 +449,10 @@ def main():
         def seen(p):
             try: return json.load(open(p))
             except Exception: return None
-        st, ref, why = REFS.choose(F, a.version, bool(os.environ.get('RX_OTHER_STYLE')), json.loads(os.environ.get('RX_PLAN') or 'null'), problems)   # Connor's picks, read live
-        detail['style'] = st['id']; detail['reference'] = {'id': ref['id'], 'url': ref['url'], 'found_under': ref['search_label'], 'fit': why['fit'], 'why': why['why'], 'adapt': why['adapt']}
+        ref, why = REFS.choose(F, a.version, bool(os.environ.get('RX_OTHER_STYLE')), json.loads(os.environ.get('RX_PLAN') or 'null'))   # Connor's picks, read live
+        detail['reference'] = {'id': ref['id'], 'url': ref['url'], 'found_under': ref['search_label'], 'fit': why['fit'], 'why': why['why']}
+        kept = seen(a.out + '.draft') if problems else None      # turned down by the inspector: the same page is corrected, not thrown away
+        if kept and str(kept.get('ref')) != str(ref['id']): kept = None
         C = FX.corpus(F)
         t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); imgs, detail['photo_pick'] = choose_photos(imgs, name, F['brief'], problems=problems); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
         detail['images'] = len(imgs); detail['logo'] = bool(logo); detail['image_seconds'] = round(time.time() - t1, 1)
@@ -550,7 +462,9 @@ def main():
             detail['people_photos'] = labeled_photos(F, c['people'], sid, not a.no_upload, 'person', 1); faces = [p['img']['ahash'] for p in c['people'] if p.get('img')]
             left = [i for i in imgs if base_key(i['src']) not in F.get('_shown', ()) and not any(bin(i['ahash'] ^ x).count('1') <= 20 for x in faces)]      # a portrait shown with its name is not shown again among the photos
             if any(i.get('top') for i in left) or not any(i.get('top') for i in imgs): imgs = left
-        page = render_design(F, st, c, imgs, logo, sid, logo_orig)
+        if kept: c = kept['c']; imgs = [{**i, 'data': fetch(i['url'])[0]} for i in kept['imgs']]
+        page, parts, sources = design_page(a, F, c, imgs, logo, logo_orig, sid, ref, why, detail, kept and kept['parts'], problems if kept else None)
+        json.dump({'ref': ref['id'], 'parts': parts, 'c': c, 'imgs': [{k: v for k, v in i.items() if k != 'data'} for i in imgs]}, open(a.out + '.draft', 'w'), default=str)
         probs = final_check(page, F, sid, C)
         if probs: raise RuntimeError('facts check failed: ' + '; '.join(probs[:5]))
         detail['sections'] = re.findall(r'data-sec="([^"]+)"', page)
@@ -561,12 +475,11 @@ def main():
         own = [{'title': 'Words', 'now': f"All of it is the business's own writing, picked from {info['lines']} lines it published. The headline is from: {info.get('headline_from') or 'their page'}"},
                {'title': 'Photos', 'now': f"{len(imgs)} of the {(detail['photo_pick'] or {}).get('shown') or 0} photos the business published. {(detail['photo_pick'] or {}).get('why') or ''}".strip()},
                {'title': 'Main button', 'now': f"{', then '.join(acts)}. {b.get('customers') or ''}"}, {'title': 'Section names', 'now': ', '.join(b['names'].values())}, {'title': 'The feel it aimed for', 'now': b.get('feel') or ''}]
-        refs_ = {**why['_refs'], str(ref['id']): ref}
-        tr = TR.build(ref, why['_base'], why, st, refs_, {i: REFS.locate(r, why['_recs'].get(i) or why['_base']) for i, r in refs_.items()}, {'own': own, 'recs': why['_recs']})
+        base = REFS.study(ref); tr = TR.build(ref, why, sources, REFS.locate(ref, base), own, 'dark' if 'dark' in parts['OPENS'].lower() else 'light')
         json.dump({'headline': c['headline'], 'subhead': c['subhead'], 'trace': tr}, open(state, 'w'))
         detail['seconds'] = round(time.time() - t0, 1); detail['bytes'] = len(page)
         if not a.no_log: log(a.lead, True, detail)
-        print(f"built {sid} -> {a.out} ({len(page)//1024} KB, style {st.get('id')}, {len(imgs)} images, {detail['seconds']}s, copy by {info['model']})")
+        print(f"built {sid} -> {a.out} ({len(page)//1024} KB, reference {ref['id']}, {len(imgs)} images, {detail['seconds']}s, copy by {info['model']})")
         return 0
     except BaseException as ex:
         if os.environ.get('RX_DEBUG'):

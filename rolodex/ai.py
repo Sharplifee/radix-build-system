@@ -43,9 +43,9 @@ def _call(kind, key, model, prompt, pics, timeout):
     if kind == 'claude':
         if not shutil.which('claude'): raise RuntimeError('Claude Code not installed')
         content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': b}} for b in b64] + [{'type': 'text', 'text': prompt}]
-        r = subprocess.run(['claude', '-p', '--model', model, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'],
+        r = subprocess.run(['claude', '-p', '--model', model, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--max-turns', '1', '--tools', ''],
                            input=json.dumps({'type': 'user', 'message': {'role': 'user', 'content': content}}) + '\n', capture_output=True, text=True, timeout=max(150, timeout),
-                           env={**os.environ, 'CLAUDE_CODE_OAUTH_TOKEN': key, 'ANTHROPIC_API_KEY': ''})
+                           env={**os.environ, 'CLAUDE_CODE_OAUTH_TOKEN': key, 'ANTHROPIC_API_KEY': '', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '64000'})
         res = next((json.loads(x) for x in reversed(r.stdout.splitlines()) if '"type":"result"' in x), None)
         if not res or res.get('is_error') or not res.get('result'): raise RuntimeError(str((res or {}).get('result') or r.stderr or r.stdout)[:120])
         return res['result']
@@ -86,3 +86,18 @@ def ask_json(prompt, pics=(), valid=None, skip=(), timeout=90, best=False):
             tried.append(f'{model}/{i}: {str(e)[:70]}')
             if kind == 'claude' and re.search(r'limit|auth|401|403|token', str(e), re.I): _rest[k if best and 'limit' in str(e).lower() else i] = time.time() + 900      # the strongest model can run out before the rest of the plan does
     raise RuntimeError('every account was busy or refused: ' + '; '.join(tried[-6:]))
+
+def ask_text(prompt, pics=(), valid=None, timeout=900):
+    """Long written work (a whole page). Claude's strongest model first, then the rest of his Claude plan, then Grok. The small free models are not asked: a page they write is not good enough to show."""
+    keys, tried = _load(), []
+    for kind, i, model in [('claude', i, m) for m in ('claude-opus-5-6', 'claude-sonnet-5-6') for i in CLAUDE] + [('grok', i, 'grok-4.7') for i in GROK]:
+        if not keys.get(i) or _rest.get((i, model), 0) > time.time() or _rest.get(i, 0) > time.time(): continue
+        t0 = time.time()
+        try:
+            a = _call(kind, keys[i], model, prompt, list(pics), timeout); why = valid(a) if valid else None
+            if why: raise ValueError(why)
+            return a, {'model': model, 'account': i, 'seconds': round(time.time() - t0, 1), 'tried': tried}
+        except Exception as e:
+            tried.append(f'{model}/{i}: {str(e)[:160]}')
+            if re.search(r'limit|auth|401|403|token', str(e), re.I): _rest[(i, model)] = time.time() + 900
+    raise RuntimeError('nobody could write it: ' + '; '.join(tried[-5:]))
