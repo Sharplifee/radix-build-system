@@ -158,7 +158,11 @@ def walk(o, fn):
 class Facts:
     def __init__(self, sheet, lead):
         self.sheet = sheet; self.lead = lead or {}
-        F = (sheet or {}).get('facts') or {}; self.F = F
+        F = (sheet or {}).get('facts') or {}
+        if (lead or {}).get('id'):
+            from reader import original
+            original.merge(lead['id'], F)
+        self.F = F
         L = {**(F.get('lead') or {}), **{k: v for k, v in self.lead.items() if v}}
         self.L = L
         self.raw = (json.dumps(F, ensure_ascii=False) + ' ' + json.dumps(L, ensure_ascii=False)).lower()
@@ -201,6 +205,7 @@ class Facts:
         for k in ('logo', 'icon', 'og_image'):
             if F.get(k): self.images.setdefault(strip_q(F[k]), (None, None))
         for b in F.get('background_images') or []: self.images.setdefault(strip_q(b), (None, None))
+        for u in (F.get('original') or {}).get('images') or []: self.images.setdefault(strip_q(u), (None, None))
         self.logo = strip_q(F.get('logo') or '') or None
 
     def has_number(self, n):
@@ -485,6 +490,7 @@ def chk_filler(B, html, FX=None):
         h = (l['href'] or '').strip()
         if not l['vis'] and not h: continue
         if h in ('', '#') or h.lower().startswith('javascript:'): probs.append(f'link "{l["text"] or l["el"]}" goes nowhere ({h or "no href"})')
+        elif h.startswith('#/') and f'data-view="{h[2:]}"' in SEEN.get('html', ''): continue
         elif h.startswith('#') and h[1:] not in ids: probs.append(f'link "{l["text"]}" points to #{h[1:]} which is not on the page')
         elif h.lower().startswith('tel:') and len(digits(h)) < 10: probs.append(f'call link {h} has no full number')
         elif h.lower().startswith('mailto:') and '@' not in h: probs.append(f'email link {h} has no address')
@@ -513,7 +519,7 @@ def chk_images(B, FX):
                 notes.append(f'inline picture {i["nw"]}x{i["nh"]} cannot be traced to the fact sheet (add data-orig with its source link)')
             continue
         if not src.startswith('http'): continue
-        ok = strip_q(src) in FX.images or norm_url(src) in FX.urls
+        ok = strip_q(src) in FX.images or norm_url(src) in FX.urls or src.startswith('their-logo:')
         is_logo = bool(re.search(r'logo', (src + ' ' + i['alt'] + ' ' + i['cls']), re.I)) or i['inHeader']
         if is_logo and not ok: probs.append(f'logo picture {src[:80]} is not the business\'s own (not in the fact sheet)')
         elif not ok: probs.append(f'picture {src[:80]} is not from the fact sheet')
@@ -524,7 +530,7 @@ def chk_images(B, FX):
 def chk_main_action(B, FX):
     c = B['pc']['content']; probs = []
     ctas = [l for l in c['links'] if l['vis'] and ((l['track'] or '').lower().find('cta') >= 0 or l['btn'])]
-    if not ctas: return result(False, 0, ['no main action button found (expected a visible link tagged data-track="cta-...")'])
+    # what to press, and how often, is a design decision for each business (Connor, Dec 28 2026: no forced call buttons). Only a button that does the wrong thing is a fault.
     for l in ctas:
         h = (l['href'] or '').strip()
         if h.lower().startswith('tel:'):
@@ -532,6 +538,7 @@ def chk_main_action(B, FX):
         elif h.lower().startswith('mailto:'):
             if urllib.parse.unquote(h[7:].split('?')[0]).lower() not in FX.emails: probs.append(f'main button "{l["text"]}" emails an address not in the fact sheet')
         elif h.startswith('#'):
+            if h.startswith('#/') and f'data-view="{h[2:]}"' in SEEN.get('html', ''): continue
             if h[1:] not in c['ids']: probs.append(f'main button "{l["text"]}" points to {h}, which is not on the page')
         elif h.startswith('http'):
             place = re.search(r'query_place_id=([\w-]{20,})', h)      # directions to exactly this business's Google listing
@@ -612,29 +619,29 @@ def as_visited(B):
     return SEEN['seen']
 
 
-def chk_look(B, S, enabled):
+def chk_look(B, S, FX, html, enabled):
+    """The last look before an owner could see it: a demanding art director, with the business's own site and the chosen reference beside the new one (Connor, Dec 28 2026: nothing cheap or tacky gets through)."""
     if not enabled: return result(None, 0, ['look check skipped (--no-vision)'], skipped=True)
-    pc, ph = B['pc'].get('shot'), B['phone'].get('shot')
-    if not pc or not ph: return result(None, 0, ['look check skipped: no screenshots'], skipped=True)
-    seen, how = as_visited(B)
-    qs = R.LOOK_QUESTIONS
-    prompt = ('You are a strict quality inspector for small-business websites before they are shown to the owner. '
-              f'{how} '
-              'Answer every question true or false about what you see. Questions:\n' + '\n'.join(f'- {k}: {t}' for k, t, _ in qs) +
-              '\nAlso give "worst" = the single most visible problem in a few words, or "" if none.')
-    prompt += '\nJSON shape: {' + ', '.join(f'"{k}": true|false' for k, _, _ in qs) + ', "worst": "..."}'
+    if not B['pc'].get('shot') or not B['phone'].get('shot'): return result(None, 0, ['look check skipped: no screenshots'], skipped=True)
+    from builder import author
+    from design import blueprint as BP, references as REFS
+    from reader import original
+    from reader.understand import for_prompt
+    seen, how = as_visited(B); before = []; what = []
     try:
-        ans, info = rolodex.ask_json(prompt, seen, valid=lambda d: all(isinstance(d.get(k), bool) for k, _, _ in qs))
-    except Exception as e:
-        return result(False, 0, [f'nobody could look at the page just now: {str(e)[:200]}'], severe=True)      # never passed unseen
-    good = [k for k, _, want in qs if ans.get(k) is want]
-    probs = [f'{t.split("?")[0]}? answered {"yes" if ans.get(k) else "no"}' for k, t, want in qs if ans.get(k) is not want]
-    if probs and ans.get('worst'): probs.append(f'worst thing seen: {str(ans["worst"])[:120]}')
-    frac = len(good) / len(qs)
-    # Connor, Dec 21 2026: a page that looks broken or unfinished never reaches a customer (hard fail)
-    severe = ans.get('visibly_broken') is True or ans.get('finished_professional') is False
-    if severe: frac = min(frac, 0.4)
-    return result(len(good) == len(qs), frac, probs, model=info['model'], key_id=info['account'], tried=info['tried'], answers=ans, severe=severe)
+        o = original.get(FX.L.get('id') or '', FX.F); k = o['shots'][:2]; before += k
+        if k: what.append(f'1 to {len(k)}: their current website')
+    except Exception: pass
+    m = re.search(r'name="rx-ref" content="(\d+)"', html)
+    try:
+        r = next(x for x in REFS.live() if str(x['id']) == m.group(1)); k = BP.get(r)['frames'][:5]; what.append(f'{len(before) + 1} to {len(before) + len(k)}: the reference'); before += k
+    except Exception: pass
+    order = '; '.join(what) + f'; from {len(before) + 1} on THE REDESIGN. In those: {how}'
+    try: a, info = author.critique(FX.L.get('name'), f"{FX.L.get('name')}, {FX.L.get('city') or ''}\n{for_prompt(FX.F.get('brief'))}", 'not shown to you: judge what is on the screen', [], before, seen, order)
+    except Exception as e: return result(False, 0, [f'nobody could look at the page just now: {str(e)[:200]}'], severe=True)      # never passed unseen
+    low = min(a[k] for k in ('brand', 'reference', 'craft', 'content')); ok = a['show_owner'] or (low >= 7 and a['craft'] >= 7.5)
+    probs = [] if ok else [f"not good enough to show the owner (brand {a['brand']}, reference {a['reference']}, craft {a['craft']}, content {a['content']})"] + [f"{x.get('where')}: {x.get('what')} Do: {x.get('do')}"[:420] for x in a['fix'][:9]]
+    return result(ok, 1 if ok else min(.4, low / 10), probs, model=info['model'], tried=info['tried'], answers={k: a.get(k) for k in ('brand', 'reference', 'craft', 'content', 'show_owner', 'looks_cheap')}, severe=not ok)
 
 
 def chk_purpose(B, S, FX, enabled):
@@ -716,7 +723,7 @@ def main():
     C['required'] = chk_required(B, html, site_id)
     C['not_chain'] = chk_not_chain(FX)
     C['reference'] = chk_reference(html)
-    t = time.time(); C['look'] = chk_look(B, S, not A.no_vision); T['look'] = round(time.time() - t, 1)
+    t = time.time(); C['look'] = chk_look(B, S, FX, html, not A.no_vision); T['look'] = round(time.time() - t, 1)
     t = time.time(); C['purpose'] = chk_purpose(B, S, FX, not A.no_vision); T['purpose'] = round(time.time() - t, 1)
     C['a_b_differ'] = chk_ab(B, other_row, other_shot, A.version)
 

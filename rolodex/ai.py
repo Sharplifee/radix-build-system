@@ -43,7 +43,7 @@ def _call(kind, key, model, prompt, pics, timeout):
     if kind == 'claude':
         if not shutil.which('claude'): raise RuntimeError('Claude Code not installed')
         content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': b}} for b in b64] + [{'type': 'text', 'text': prompt}]
-        r = subprocess.run(['claude', '-p', '--model', model, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--max-turns', '1', '--tools', ''],
+        r = subprocess.run(['claude', '-p', '--model', model, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--max-turns', '1', '--tools', ''] + (['--effort', 'medium'] if 'fable' in model else []),
                            input=json.dumps({'type': 'user', 'message': {'role': 'user', 'content': content}}) + '\n', capture_output=True, text=True, timeout=max(150, timeout),
                            env={**os.environ, 'CLAUDE_CODE_OAUTH_TOKEN': key, 'ANTHROPIC_API_KEY': '', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS': '64000'})
         res = next((json.loads(x) for x in reversed(r.stdout.splitlines()) if '"type":"result"' in x), None)
@@ -70,7 +70,7 @@ def parse(text):
 def ask_json(prompt, pics=(), valid=None, skip=(), timeout=90, best=False):
     """Returns (answer, info). valid(answer) must be true, otherwise the next one is asked. skip: kinds to leave out. best: the few judgments everything else rests on go to Claude's strongest model first."""
     keys, tried = _load(), []
-    for kind, i, model in ([('claude', i, 'claude-opus-5-6') for i in CLAUDE] if best else []) + (PICTURES if pics else WORDS):
+    for kind, i, model in ([('claude', i, m) for m in (('claude-fable-5-2', 'claude-opus-5-6') if best == 'top' else ('claude-opus-5-6',)) for i in CLAUDE] if best else []) + (PICTURES if pics else WORDS):
         k = (i, model)
         if kind in skip or i in FORBIDDEN or not keys.get(i) or _rest.get(k, 0) > time.time() or _rest.get(i, 0) > time.time(): continue
         t0 = time.time()
@@ -90,7 +90,7 @@ def ask_json(prompt, pics=(), valid=None, skip=(), timeout=90, best=False):
 def ask_text(prompt, pics=(), valid=None, timeout=900):
     """Long written work (a whole page). Claude's strongest model first, then the rest of his Claude plan, then Grok. The small free models are not asked: a page they write is not good enough to show."""
     keys, tried = _load(), []
-    for kind, i, model in [('claude', i, m) for m in ('claude-opus-5-6', 'claude-sonnet-5-6') for i in CLAUDE] + [('grok', i, 'grok-4.7') for i in GROK]:
+    for kind, i, model in [('claude', i, m) for m in ('claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6') for i in CLAUDE] + [('grok', i, 'grok-4.7') for i in GROK]:
         if not keys.get(i) or _rest.get((i, model), 0) > time.time() or _rest.get(i, 0) > time.time(): continue
         t0 = time.time()
         try:

@@ -8,7 +8,7 @@ Usage:
   chain.py --plan <n>             recover stuck jobs, then print a JSON list of up to n queued job ids, oldest first
   chain.py --summary [YYYY-MM-DD] write the daily summary row for that Mountain-time day (default: yesterday)
 Needs SUPABASE_URL and SUPABASE_SERVICE_KEY."""
-import os, sys, re, json, time, shutil, subprocess, tempfile, urllib.request, urllib.parse, datetime
+import concurrent.futures, os, sys, re, json, time, shutil, subprocess, tempfile, urllib.request, urllib.parse, datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 U = os.environ['SUPABASE_URL'].rstrip('/'); K = os.environ['SUPABASE_SERVICE_KEY']
@@ -165,17 +165,13 @@ def chain(J, times):
     # 2-3. Build a and b; check each; one rebuild with the problems passed along on a fail.
     bpath, b_stand = builder(); cpath, c_stand = checker()
     if b_stand or c_stand: log(lead_id, 'standins', True, {'builder': 'stand-in' if b_stand else 'real', 'checker': 'stand-in' if c_stand else 'real'}, job_id)
-    work = tempfile.mkdtemp(prefix=f'rx{job_id}-'); passed = {}; problems_by_v = {}; first = ''; spare_free = True
-    for v in (os.environ.get('RX_ONLY') or 'ab'):      # RX_ONLY: redo just one of the two versions
+    work = tempfile.mkdtemp(prefix=f'rx{job_id}-'); passed = {}; problems_by_v = {}
+    def version(v):      # RX_ONLY: redo just one of the two versions
         sid = site_id(L, v); f = os.path.join(work, sid + '.html'); problems = []; kept = None
-        for attempt in (1, 2, 3):   # third try: a different style
+        for attempt in (1, 2):      # the builder already judges and corrects its own work several times; a second try starts from what the inspector said
             set_job(job_id, status='building'); t = time.time()
             env = {'RX_SITE_ID': sid, 'RX_PLAN': json.dumps(design)}
-            if v == 'b' and first: env['RX_FIRST'] = first      # so the second version can lead from a different angle
             if problems: env['RX_PROBLEMS'] = json.dumps(problems)
-            if attempt == 3:
-                if kept or str(problems[0] if problems else '').startswith('builder failed'): break
-                if spare_free: env['RX_OTHER_STYLE'] = '1'; spare_free = False      # the spare design is for one version only: both on it would be twins
             rc, out, err, sec = cmd(['python3', bpath, '--lead', lead_id, '--version', v, '--out', f], env=env)
             times[f'build_{v}{attempt}'] = sec
             if rc != 0 and kept: break
@@ -192,16 +188,15 @@ def chain(J, times):
             log(lead_id, f'check_{v}', ok, {'attempt': attempt, 'seconds': sec, 'score': verdict.get('score'), 'problems': verdict.get('problems', [])[:12]}, job_id)
             if ok:
                 # Good enough to publish. If the inspector still sees something worth improving, one more try; the better page is kept.
-                if kept and (verdict.get('score') or 0) < kept[2]: break
-                keep = f + f'.{attempt}'; shutil.copy(f, keep); shutil.copy(f + '.json', keep + '.json'); kept = (sid, keep, verdict.get('score') or 0)
-                if verdict.get('improve') and attempt == 1: problems = verdict['improve']; continue
-                break
+                keep = f + f'.{attempt}'; shutil.copy(f, keep); shutil.copy(f + '.json', keep + '.json'); kept = (sid, keep, verdict.get('score') or 0); break
             if kept: break
             problems = verdict.get('problems') or ['checker failed with no reason']
         if kept:
             passed[v] = kept
-            if v == 'a': first = kept[1] + '.json'
-        if v not in passed: problems_by_v[v] = problems
+        else: problems_by_v[v] = problems
+
+    with concurrent.futures.ThreadPoolExecutor(2) as ex:      # both versions side by side, each from its own reference
+        for x in [ex.submit(version, v) for v in (os.environ.get('RX_ONLY') or 'ab')]: x.result()
 
     # 4. Publish what passed; record links on the job and the lead's pipeline row.
     published = {}

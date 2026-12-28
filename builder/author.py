@@ -1,134 +1,273 @@
 #!/usr/bin/env python3
-"""Every site gets its own page, written from scratch around the picked design it follows (Connor, Dec 28 2026).
-There is no shared layout here. A designer model sees the reference in motion, reads its blueprint and this business's words and photos, and writes
-the whole page: structure, styling and behavior. It never types the business's words: it places them by token, so they stay word for word.
-Then it looks at its own page next to the reference, on a computer and a phone, and corrects it until it holds up."""
-import html as H, io, json, os, re, subprocess, sys, tempfile
+"""The redesign itself (Connor, Dec 28 2026). One business at a time, never a formula:
+ 1. material(): everything on the business's current site or page, word for word, in its own context, with every picture and the real logo.
+ 2. direct():   a creative director studies the business, its brand and the chosen reference and decides the idea, the pages, where everything goes and how the logo lives in it.
+ 3. write():    a designer builds exactly that, from scratch. Words, pictures and links go in by token, so nothing can be reworded or invented.
+ 4. critique(): someone who has not seen the code looks at the result like a hard-to-please art director; the designer fixes it; again until it is truly good.
+No layout, button, section or phrase is prescribed here. What a page needs is decided for that business."""
+import concurrent.futures, html as H, io, json, os, re, sys, tempfile, urllib.parse, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
 from rolodex import ai
 from design import record as REC
 e = lambda s: H.escape(str(s if s is not None else ''), quote=True)
 PARTS = ('FONTS', 'OPENS', 'CSS', 'BODY', 'JS', 'SOURCES')
+JUNK = re.compile(r'(?i)^(skip to (main )?content|menu|close|open|search|toggle navigation|previous|next|submit|loading.*|copyright.*|©.*|all rights reserved.*|powered by.*|.*(uses|use) cookies.*|accept( all)?|decline|add to cart|quantity|sold out|sale|regular price|unit price.*|log ?in|cart|your cart is empty|share|tweet|pin it|read more|learn more|view all|\\W*)$')
 
 
-def tokens(F, c, imgs, logo, extra):
-    """{token: (value put on the page, what the designer sees)}, and which ones have to appear."""
-    t, must = {}, []
-    def put(k, v, need=False):
-        if v in (None, ''): return
-        t[k] = str(v)
-        if need: must.append(k)
-    put('name', extra['name'], True); put('label', extra['label']); put('city', extra['city']); put('headline', c['headline'], True); put('subhead', c.get('subhead'), True)
-    for n, x in enumerate(c.get('about') or [], 1): put(f'about.{n}', x, True)
-    for n, x in enumerate(c.get('highlights') or [], 1): put(f'highlight.{n}', x, True)
-    def rows(k, items):
-        for n, x in enumerate(items, 1):
-            put(f'{k}.{n}.name', x['name'], True); put(f'{k}.{n}.price', x.get('price'), True); put(f'{k}.{n}.desc', x.get('desc'), len(x.get('desc') or '') <= 220); put(f'{k}.{n}.link', x.get('href'))
-            if x.get('img'): put(f'{k}.{n}.img', x['img']['url'], True)
-    if c.get('services'): put('services.title', extra['names']['offer']); rows('service', c['services'])
-    put('about.title', extra['names']['about']); put('photos.title', extra['names']['photos'])
-    if c.get('more'): put('more.title', c['more']['title'], True); rows('more', c['more']['items'])
-    for n, p in enumerate(c.get('people') or [], 1):
-        put(f'person.{n}.name', p['name'], True); put(f'person.{n}.role', p.get('role'), True); put(f'person.{n}.desc', p.get('desc'))
-        if p.get('img'): put(f'person.{n}.img', p['img']['url'], True)
-    for n, r in enumerate(c.get('reviews') or [], 1): put(f'review.{n}.quote', r['quote'], True); put(f'review.{n}.who', r.get('who'), True)
-    for n, x in enumerate(c.get('legal') or [], 1): put(f'legal.{n}', x, True)
-    for n, (d, x) in enumerate(extra['hours'], 1): put(f'hours.{n}.day', d, True); put(f'hours.{n}.time', x, True)
-    if extra.get('rating'): put('rating', extra['rating'], True); put('rating.count', extra['nrev'], True); put('rating.stars', extra['stars'])
-    put('phone', extra.get('phone'), True); put('phone.link', extra.get('phone_link'), True); put('address', extra.get('address'), True); put('map.link', extra.get('map')); put('email', extra.get('email'), True)
-    if extra.get('email'): put('email.link', 'mailto:' + extra['email'], True)
-    for k, a in zip(('main', 'second'), extra['actions']): put(f'button.{k}', a['label'], k == 'main'); put(f'button.{k}.short', a['short']); put(f'button.{k}.link', a['href'], k == 'main')
-    for n, (nm, u) in enumerate(extra['social'], 1): put(f'social.{n}', nm, True); put(f'social.{n}.link', u, True)
-    if logo: put('logo.img', logo)
-    for n, i in enumerate(imgs, 1): put(f'img.{n}', i['url'])
-    t['credit'] = 'Site preview by Williams & Co\u2122'; must.append('credit')
-    return t, must
+# ---------- 1. everything they have ----------
+def material(F, orig, brand, extra):
+    """-> {'text': the numbered outline a designer reads, 't': {token: value}, 'links': .., 'imgs': [...], 'need': [tokens that carry real content], 'order': {n: (kind, text)}}"""
+    from reader.original import outline
+    from copy_writer import no_emoji      # their words stay; the little pictures strewn between them go
+    t, need, order, imgs, out = {}, [], {}, [], []; n = 0; pic = {}
+    def text(kind, s, href='', keep=True):
+        nonlocal n
+        s = no_emoji(s)
+        if not s: return ''
+        n += 1; t[f't{n}'] = s; order[n] = (kind, s)
+        if keep and len(s) > 2 and not JUNK.match(s): need.append(n)
+        return f'{kind} {{{{t{n}}}}}: {s}'
+    def image(src, alt, w, h, where, stored=None):
+        k = stored or re.sub(r'[?#].*$', '', src)
+        if k not in pic and len(imgs) < 96: imgs.append({'id': len(imgs) + 1, 'src': src, 'stored': stored, 'alt': alt or '', 'where': where}); pic[k] = len(imgs)
+        return pic.get(k)
+    links = {}
+    def link(label, href):
+        href = (href or '').strip()
+        if not href.startswith('http') or len(links) >= 70: return ''
+        for k, (l, u) in links.items():
+            if u == href: return k
+        k = f'link{len(links) + 1}'; links[k] = (label, href); return k
+    host = urllib.parse.urlparse(orig.get('start') or '').netloc.replace('www.', '')
+    for p, bl in outline(orig):
+        path = re.sub(r'https?://[^/]+', '', p['url']) or '/'; rows = []; article = len(bl) > 60 and re.search(r'-\w+-\w+-\w+-', path)
+        for b in bl:
+            if b['k'] == 'img':
+                i = image(b['big'], b.get('alt'), b['nw'], b['nh'], path) if max(b['w'], b['nw']) >= 60 else None
+                if i: rows.append(f'  [picture {{{{i{i}}}}}' + (f' "{b["alt"][:70]}"' if b.get('alt') else '') + ']')
+            else:
+                r = text(b['k'], b['t'], keep=b.get('in') not in ('nav', 'header') and b['k'] not in ('link', 'a', 'button', 'label') and not article)
+                if not r: continue
+                r = '  ' + r
+                h = b.get('href') or ''; own = host and host in urllib.parse.urlparse(h).netloc
+                if h and (not own or re.search(r'(?i)/products?/|cart|checkout|login|portal|book|schedul|apply|form', h)) and (k := link(b['t'][:60], h)): r += f'   -> {{{{{k}}}}}'
+                elif h and own: r += '   -> their page ' + (re.sub(r'https?://[^/]+', '', h)[:60] or '/')
+                rows.append(r)
+        if rows: out.append(f'\n=== THEIR PAGE {path}  "{p["title"][:80]}"\n' + '\n'.join(rows))
+    if not orig.get('pages'):      # no website: their social pages and listing are the original
+        import copy_writer as CW
+        L, where, offers = CW.lines(F, full=True); last = None
+        for i, x in enumerate(L):
+            if where[i] != last: out.append(f'\n=== {where[i]}'); last = where[i]
+            out.append('  ' + text('line', x, keep=where[i] in ('OFFER', 'about them')) + (f'   price {offers[i]["price"]}' if (offers.get(i) or {}).get('price') else ''))
+        for i in F.get('images') or []: image(i.get('src') or '', i.get('alt'), i.get('w'), i.get('h'), 'their posts', i.get('stored'))
+    else:
+        known = ' '.join(x for _, x in order.values()).lower(); rows = [text('offer', x['name'] + (f' {x["price"]}' if x.get('price') and x['price'] not in x['name'] else '')) for x in F.get('services') or [] if x.get('price') and x['name'].lower() not in known]
+        if rows: out.append('\n=== ALSO ON OFFER THERE\n  ' + '\n  '.join(rows))
+        for u in F.get('background_images') or []: image(u, 'background on their site', 0, 0, 'background')
+    facts = {'name': extra['name'], 'phone': extra.get('phone'), 'phone.link': extra.get('phone_link'), 'email': extra.get('email'), 'email.link': extra.get('email') and 'mailto:' + extra['email'], 'address': extra.get('address'), 'map.link': extra.get('map'), 'city': extra.get('city'),
+             'rating': extra.get('rating'), 'rating.count': extra.get('nrev'), 'rating.stars': extra.get('stars'), 'credit': 'Site preview by Williams & Co\u2122'}
+    for k, v in facts.items():
+        if v: t[k] = str(v)
+    for i, (d, x) in enumerate(extra['hours'], 1): t[f'hours{i}.day'], t[f'hours{i}.time'] = d, x
+    for i, (nm, u) in enumerate(extra['social'], 1): t[f'social{i}'], t[f'social{i}.link'] = nm, u
+    for k, (l, u) in links.items(): t[k] = u
+    txt = '\n'.join(out)
+    return {'text': txt[:95000], 't': t, 'links': links, 'imgs': imgs, 'need': [k for k in need if f'{{{{t{k}}}}}' in txt[:95000]], 'order': order}
 
 
-def listing(t, must, imgs, logo_note):
+def load_pictures(M):
+    """Every picture at its best size, duplicates and dead ones left out."""
+    from PIL import Image
+    from build import prepare_image, ahash
+    from reader.original import _st, _g
+    def one(i):
+        try:
+            b = _st(i['stored']) if i.get('stored') else _g(i['src']); im = Image.open(io.BytesIO(b)); im.load()
+            if im.mode in ('P', 'LA', 'PA'): im = im.convert('RGBA')
+            alpha = im.mode == 'RGBA' and im.getextrema()[3][0] < 200
+            if alpha:
+                if max(im.size) > 1600: im.thumbnail((1600, 1600))
+                o = io.BytesIO(); im.save(o, 'WEBP', quality=88); d, w, h = o.getvalue(), *im.size
+            else: d, w, h = prepare_image(b, 2200)
+            if not d or min(w, h) < 50 or max(w, h) < 110: return None
+            return {**i, 'data': d, 'w': w, 'h': h, 'cut': alpha, 'ah': ahash(d)}
+        except Exception: return None
+    with concurrent.futures.ThreadPoolExecutor(6) as ex: got = [x for x in ex.map(one, M['imgs']) if x]
+    keep = []; M['same'] = {}
+    for x in got:
+        twin = next((y for y in keep if abs(x['w'] / x['h'] - y['w'] / y['h']) < .04 and bin(x['ah'] ^ y['ah']).count('1') <= 3), None)
+        if twin:
+            M['same'][x['id']] = twin['id']
+            if x['w'] > twin['w'] * 1.15: twin.update({k: x[k] for k in ('data', 'w', 'h', 'src', 'stored')})
+        else: keep.append(x)
+    M['imgs'] = keep; return M
+
+
+def picture_sheets(imgs, per=40):
+    from PIL import Image, ImageDraw, ImageFont
     out = []
-    for k, v in t.items():
-        if k in ('credit', 'rating.stars') or k.startswith('img.') or k.endswith('.img') or (k.endswith('.link') and not k.startswith(('service', 'more'))): continue
-        if k.endswith('.link'): continue
-        out.append(f'{{{{{k}}}}}{" *" if k in must else ""} = {v}')
-    out.append('{{credit}} * = Site preview by Williams & Co\u2122   (small, in the footer)')
-    if 'rating.stars' in t: out.append('{{rating.stars}} = a ready star drawing, filled exactly as far as the rating; size it with .rx-stars{width:..}, its colors are .rx-stars .on / .off (fill)')
-    out.append('LINKS (for href): ' + ', '.join('{{' + k + '}}' for k in t if k.endswith('.link')))
-    if logo_note: out.append('{{logo.img}} = their logo, ' + logo_note)
-    pics = [f'{{{{img.{n}}}}} {i["w"]}x{i["h"]}px' + (' cut-out on a plain backdrop' if i.get('ground') else '') + (f' | {i["alt"][:70]}' if i.get('alt') else '') for n, i in enumerate(imgs, 1)]
-    out.append('PHOTOS (for src, numbered as in the photo sheet; the first are the strongest):\n' + ('\n'.join(pics) if pics else 'none: this business has no usable photos'))
-    named = [k for k in t if k.endswith('.img') and k != 'logo.img']
-    if named: out.append('PICTURES THAT BELONG TO ONE ITEM OR PERSON (use only with it, about 400 to 900px wide): ' + ', '.join('{{' + k + '}}' for k in named))
-    return '\n'.join(out)
+    for k in range(0, len(imgs), per):
+        g = imgs[k:k + per]; W = 236; o = Image.new('RGB', (8 * W, (len(g) + 7) // 8 * 236), '#8a8a8a'); d = ImageDraw.Draw(o)
+        for n, i in enumerate(g):
+            im = Image.open(io.BytesIO(i['data'])).convert('RGBA'); im.thumbnail((W - 8, 206)); x, y = n % 8 * W + 4, n // 8 * 236; o.paste(im, (x, y + 24), im); d.text((x, y + 3), f'i{i["id"]}  {i["w"]}x{i["h"]}' + (' cut-out' if i['cut'] else ''), fill='white', font=ImageFont.load_default(15))
+        b = io.BytesIO(); o.save(b, 'JPEG', quality=80); out.append(b.getvalue())
+    return out
 
 
-RULES = '''HARD RULES
-Words: never type the business's words. Place them with the tokens, for example <h1>{{headline}}</h1>. {{headline:1-3}} gives only words 1 to 3 of a token and {{headline:4-}} the rest, so you can split a line over several elements (put aria-label="{{headline}}" on the parent when you cut it into letters or pieces). The only words you may type yourself are tiny interface labels of up to 3 plain words (Menu, Close, Contact, Call, Hours, Find us, Scroll, Next, 01, 02 ...). No slogans, no claims, no invented facts, no other numbers. Every token marked * must be on the page at least once as readable text (or as a working link or picture), and nothing important may exist only inside a hover.
-If there is no {{logo.img}}, the name set in type is the logo: do not draw a mark or symbol for the business. Nothing of the reference's own words, brand name, logo, illustrations or photos may appear. Its design is what you are carrying over.
-Pictures: only the picture tokens. Always object-fit cover or contain with a set aspect ratio; never show a picture wider than its own pixels on a computer, nor wider than 0.7 of its pixels on a phone. Never cut off faces. If there are few or no photos, build the drama from type, color, drawn lines, shapes and movement instead of leaving picture-shaped holes. Never repeat one photo more than twice.
-Tags: every section, the header and the footer carry data-sec="a-short-name", and the header and footer are real <header> and <footer> elements. Section ids for menu links. Exactly one <h1>. Every link that is a button and every tel:/mailto: link and every <button> carries data-track="..."; main action buttons use data-track="cta-..." and the class btn. External links get target="_blank" rel="noopener".
-Light and dark: include one small <button id="rxTheme" type="button" data-track="theme-switch" aria-label="Switch light and dark">{{theme.icon}}</button> placed discreetly in the header or menu bar, always visible on a computer and a phone. The page starts in the look the design calls for. Write all colors as CSS variables on html[data-theme="light"] and html[data-theme="dark"], and set the body background from them, so that both looks are complete and everything stays readable in both (4.5:1 for small text, 3:1 for large). A section that is deliberately dark or colored may stay so in both.
-Behavior: plain JavaScript, no libraries, no outside files except Google Fonts. Everything has to work with a mouse wheel, touch and keyboard. Scroll effects run from one requestAnimationFrame loop using position:sticky tracks and transforms; never take over the scroll wheel. Anything that appears on scroll must also be visible if scripts fail (add the hidden state only under html.js, a class your script sets first) and must be reached by normal scrolling. Respect prefers-reduced-motion: show everything, in place. While you hold a pinned scene there must always be something readable on the screen.
-Never let text run over other text, over a face, or off the edge. Never cut a word with overflow hidden. No sideways scrolling of the page itself (body overflow-x: clip). Text that sits over a photo needs a real scrim. On a phone (390px) nothing is smaller than 14px, tap targets are at least 44px, long scroll tracks are shorter, and the main button is reachable on the first screen. Any repeated decoration text (a running strip) is aria-hidden="true".
-Leave out cookie notices, forms, chat bubbles, and page counters that pretend to be data.'''
+def fact_list(M, brand):
+    t = M['t']; L = [f'{{{{{k}}}}} = {t[k]}' for k in ('name', 'phone', 'email', 'address', 'city', 'rating', 'rating.count') if k in t]
+    L += [f'{{{{{k}}}}} = {v}' for k, v in t.items() if re.match(r'hours\d+\.|social\d+$', k)]
+    L.append('For href: ' + ', '.join('{{' + k + '}}' for k in t if k.endswith('.link')))
+    if 'rating.stars' in t: L.append('{{rating.stars}} = a ready drawing of their Google stars (class rx-stars, set its width; colors via .rx-stars .on/.off fill)')
+    L.append('{{credit}} = Site preview by Williams & Co\u2122 (small, in the footer, required)')
+    if M['links']: L.append('LINKS OUT, for href (things that live elsewhere: booking, login, shop, videos, articles, documents):\n  ' + '\n  '.join(f'{{{{{k}}}}} "{l}" {u[:110]}' for k, (l, u) in M['links'].items()))
+    if brand.get('names'): L.append('THEIR LOGO, for img src, all on a clear background: ' + ', '.join(f'{{{{{n}}}}} {brand["size"][n][0]}x{brand["size"][n][1]}' for n in brand['names']) + f'. It spells "{(brand["logo"] or {}).get("spells")}".')
+    else: L.append('No usable logo was found: set their name in type with real care. Never draw a symbol for them.')
+    return '\n'.join(L)
 
-WRITE = '''You are one of the best web designers and front-end developers working today. Write a complete one-page website for the small business below. It has to follow the reference design so closely in composition, scale, type, rhythm, movement and interaction that someone who knows the reference recognizes it at once, while everything in it is about this business.
 
-THE REFERENCE: pictures 1 to {nref} show it ({order}).
-Its blueprint:
+# ---------- 2. the creative direction ----------
+TASTE = '''What makes work look cheap, and is never acceptable here:
+- a page that could belong to any business in the trade; sections that exist because websites have them
+- the same call button or phone number again and again. One clear way to act where a visitor is ready for it, in the words and with the action this business really uses (shop, book, log in, visit, read, call), and quiet links elsewhere
+- the logo sitting in a box, pill or patch, or shrunk into a corner as an afterthought; a logo that clashes with what surrounds it
+- clip-art, drawn objects, icon rows, emoji-like symbols, fake seals, decorative blobs, glows and particles standing in for real pictures and real substance; toy buttons and gimmicks
+- a tiny capital-letter label above every heading; everything in cards; everything rounded; running strips of slogans; text squeezed small to look refined
+- a borrowed color mood that is not theirs; type that has nothing to do with who they are
+- soft, badly cropped or repeated photos, heads cut off, photos of the wrong thing beside a text
+- lost content: a real service, person, story, price, answer or product of theirs that is no longer there'''
+
+DIRECT = '''You are the creative director of a small studio known for sites owners fall in love with. You are redesigning the online home of {name}, and you treat it as the only job on your desk.
+
+THE PICTURES, in order: {order}
+
+THE BUSINESS
+{biz}
+
+THEIR BRAND
+{brand}
+
+THE REFERENCE the studio owner picked for its design (its design is the standard and the starting point for the look and behavior; its words, brand and pictures are not used). Why this one: {why}
 {blueprint}
 
-THE BUSINESS{photos}
-{biz}
-Why this design was chosen for it: {why}
-{color}
+EVERYTHING THEY HAVE, word for word, by page and in order. Each piece has a token.
+{material}
 
-ITS WORDS AND PICTURES (token = what it says; * = must be used)
-{listing}
-
-HOW TO WORK
-Carry over the reference's SIGNATURE moves first: at least five of them, working, including its opening composition, its way of moving through the page and one thing people can play with (drag, open, switch, hover) if the reference has one. Then fit this business's material to the reference's sections, in whatever order serves this business. When the reference needs something this business lacks (a video, a cut-out portrait, forty photos), find the equivalent that keeps the same effect with what there is. Do not fall back to the usual small-business page: header bar, headline with photo beside it, grid of cards, about, contact. If a section you are writing could sit on any website, redesign it from the blueprint.
-Set the type at the reference's scale: if its headline fills the screen, so does yours, fitted to the real length of these words. Use the space it uses. Make long lists beautiful and easy to scan in the reference's own manner. The closing part with phone, address, hours and buttons should be as designed as the opening.
+FACTS
+{facts}
 {others}
-{rules}
 
-Answer with exactly these parts and nothing before, between or after them, no code fences:
+Think it through as a person would: who comes here and why, what this owner is proud of, what is strong and weak now, what their logo, colors and pictures suggest, and which of the reference's ideas make THIS business better, which do not suit it, and how each changes to become theirs. The result has to be recognizably them at first glance, recognizably of the reference's quality and character, and clearly better than what they have.
+{taste}
+
+Write the direction the designer will build from, in plain text, tight and concrete (about 900 to 1300 words, more only when there are many pages):
+IDEA: the one idea that makes this site theirs and nobody else's, in two or three sentences.
+LOOK: exact colors by role, starting from their real brand colors (hex); type (real Google Fonts) that belongs with their logo; picture treatment; the rhythm of light and dark. Say where the reference leads and where the brand leads.
+LOGO: which version goes where, at what size, on what ground, and how it becomes part of the composition instead of being placed on it.
+FROM THE REFERENCE: the five to eight moves carried over, each with how it is re-thought with this business's own material.
+PAGES: every page of the new site, first "home". Keep the pages their visitors know where they earn it, merge thin ones. For each page: its address word, its sections in order, and for each section what it says and shows with the exact tokens and pictures, its composition, and what moves or can be used. All real content has a place; long texts can sit on their own page or open on demand, never cut or reworded.
+ACTIONS: what visitors can do, where and with which exact link and wording.
+LEAVE OUT: tokens (ranges allowed, like t12-t19) of leftovers only: menus, repeats, expired notices, boilerplate, search-engine filler that says the same thing again; one reason per group.
+PHONE: what changes.'''
+
+BUILD = '''You are the designer and front-end developer who builds this. You are among the best working today, and this goes to the owner of {name} with your name on it. Build the whole site, every page in the direction below, to the last detail.
+
+THE PICTURES, in order: {order}
+
+THE DIRECTION
+{direction}
+
+THE REFERENCE'S BLUEPRINT (how its design is built)
+{blueprint}
+
+THEIR MATERIAL, word for word, with tokens
+{material}
+
+FACTS
+{facts}
+
+{taste}
+
+HOW IT FITS TOGETHER
+Words: never type their words; place them: <h1>{{{{t12}}}}</h1>. {{{{t12:1-4}}}} is words 1 to 4 of it and {{{{t12:5-}}}} the rest, for splitting a line. {{{{flow t40-t58}}}} sets a run of their text as headings, paragraphs and lists in their order (class "flow", style it well): made for bios, answers, articles, policies. You may type only short interface words (up to 4: Menu, Close, Back, Our work, Next). No slogans, claims or numbers of your own.
+Pictures: <img src="{{{{i7}}}}" alt="...">; also usable in CSS as url({{{{i7}}}}). Give each a sensible size for its real pixels: never larger on a computer than it is, never past 0.7 of it on a phone. Set object-position so faces and subjects stay whole.
+Pages: put <header> first, then one <main data-view="home"> and one <main data-view="address-word"> for each further page, then <footer>. Links between them are href="#/address-word", home is href="#/home"; in-page links are href="#some-id". The frame shows one page at a time, sets the title from data-title, scrolls to the top, and fires the event "rx:view" on document (detail.view) so your script can start that page. Mark up sections as <section>. One <h1> per page.
+Light and dark: colors are CSS variables on html[data-theme="light"] and html[data-theme="dark"], body background included, both complete and readable, with the right logo version in each (show one, hide the other). The page opens in the look of the direction. Put <button id="rxTheme" type="button" aria-label="Switch light and dark">{{{{theme.icon}}}}</button> somewhere quiet, such as the footer, visible without opening anything.
+Craft: plain HTML, CSS and JavaScript, no libraries or outside files except Google Fonts. Scroll effects use position: sticky and transforms driven by one requestAnimationFrame loop, never taking over the wheel; anything that appears on scroll is hidden only under html.js and always arrives; prefers-reduced-motion shows everything. A header that stays on screen has its own solid ground, or hides while reading; words never slide visibly under a logo or menu. Emptiness is composed: no screen on the way down is mostly blank without a reason one can see. Nothing overlaps or is cut by accident, nothing scrolls sideways but what is meant to, text over pictures has a real ground. Body text is comfortable to read (16px or more), small text 13px or more. The phone version (390px) is designed, not shrunk. No forms, cookie bars or chat bubbles.
+
+Answer with exactly these parts and nothing else, no code fences:
 ===FONTS===
 one https://fonts.googleapis.com/css2?... address with every family and weight used
 ===OPENS===
 light or dark
 ===CSS===
-all styles, phone styles included
 ===BODY===
 everything inside <body>, without scripts
 ===JS===
-all behavior
 ===SOURCES===
-JSON: for each of {layers}: one plain sentence saying what you took from the reference for it and how it shows on this page'''
+JSON: for each of {layers}: one plain sentence saying what was taken from the reference for it and how it became this business's own'''
 
-REVIEW = '''You are the design director. Pictures 1 to {nref} show the reference design ({order}). The pictures after them show a page a designer just wrote for {name} that has to carry that same design over to this business: first the page on a computer (1440 wide), then sheets of what was on screen while scrolling it in order, then the phone version.
-The reference's blueprint, signature part:
-{sig}
+CRITIC = '''You are the most demanding art director in the business, brought in to judge a redesign before the owner of {name} sees it. You did not make it and owe nobody kindness. You judge only what is on the screen.
+THE PICTURES, in order: {order}
 
-Problems a machine found on the page (each has to be fixed unless it is plainly a deliberate, readable effect):
+THE BUSINESS
+{biz}
+
+THE DIRECTION IT WAS MEANT TO FOLLOW (short)
+{direction}
+
+WHAT THE STUDIO REFUSES
+{taste}
+
+{found}
+Look at every screen, computer and phone, slowly. Put the redesign beside their current site and beside the reference. Then answer honestly:
+- Would this owner recognize their business at once: logo, colors, pictures, people, tone? Is the logo a natural part of the design, clean and at ease on its ground, everywhere it appears?
+- Would the person who picked the reference see its quality, composition and behavior here, or a watered-down version?
+- Does it look expensive or cheap? Where exactly does it look like a template, a gimmick or a machine's work?
+- Is the type set well: size, weight, line breaks, spacing, alignment? Is the space used on purpose? Any dead, empty, crowded or broken screen? Anything clumsy on the phone?
+- Do pictures show what the words beside them say, sharp and well cropped?
+- Is their real content all there and easy to find? Are the calls to act right for this business, and few?
+Not yours to judge: the small studio credit, the line "How this preview is measured" and the light/dark switch in the footer belong to the studio. All words are the business's own and may not be corrected or rewritten, so when one reads badly, ask for another of their lines instead or for less prominence; short buttons and menu words are the designer's.
+Scores: 10 = you would put it in the studio's portfolio; 8 = proud to show the owner; 6 = competent but ordinary; 4 = looks cheap. Do not be generous.
+JSON shape: {{"brand": 0-10, "reference": 0-10, "craft": 0-10, "content": 0-10, "looks_cheap": ["what and where, if anything"], "fix": [{{"where": "page and place", "what": "what is wrong", "do": "exactly what to do instead"}}] (worst first, up to 14), "show_owner": true|false}}'''
+
+FIX = '''You built this site for {name}. An art director has judged it. Make it right: fix causes, not symptoms, and rebuild whole sections when that is what it takes. Do not add decoration to hide a weak idea.
+THE PICTURES, in order: {order}
+
+THE ART DIRECTOR
+{notes}
 {found}
 
-Look hard at what is really on the screen, on both sizes. Judge:
-1. Likeness: would someone who knows the reference recognize its composition, scale, rhythm and movement here, or did it slide back into an ordinary small-business page?
-2. Faults: empty or half-empty screens, blank picture frames, words over words or faces, cut-off words, unreadable text, awkward gaps, clumsy line breaks, tiny or giant type that does not fit, heads cut off, sections that look unfinished, anything clumsy on the phone, dead stretches of scrolling.
-3. Is it plain within one screen what this business is and how to reach it?
-Then correct the page yourself. You see its code below. Give edits: each "find" must be copied exactly from the code and occur exactly once in that part; "replace" is what takes its place. To add styles, use {{"part": "CSS", "append": "..."}}. Fix causes, not symptoms, and strengthen the likeness where it is weak: rewrite a whole section when it needs it. If nothing needs changing, give no edits.
-{rules}
+THE DIRECTION
+{direction}
 
-JSON shape: {{"likeness": 0-10, "quality": 0-10, "faults": ["plain words, worst first"], "edits": [{{"part": "BODY", "find": "...", "replace": "..."}}, {{"part": "CSS", "append": "..."}}]}}
+{taste}
+
+THEIR MATERIAL
+{material}
+
+FACTS
+{facts}
+
+Same rules as before: their words, pictures and links only by token ({{{{t12}}}}, {{{{t12:1-4}}}}, {{{{flow t40-t58}}}}, {{{{i7}}}}, {{{{link3}}}}), typed words only as short interface labels, pages as <main data-view="...">.
+Answer with edits. Each "find" is copied exactly from the code and occurs exactly once in that part; "replace" takes its place. {{"part": "CSS", "append": "..."}} adds styles at the end; {{"part": "BODY", "view": "who-we-are", "replace": "..."}} replaces everything inside that page.
+JSON shape: {{"edits": [{{"part": "BODY", "find": "...", "replace": "..."}}]}}
 
 THE CODE
 {code}'''
 
-THEME_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>'
-TOK = re.compile(r'\{\{\s*([a-z]+(?:\.[a-z0-9]+)*)\s*(?::\s*(\d+)\s*(-)?\s*(\d+)?)?\s*\}\}')
-OK_WORDS = re.compile(r"^[\s\W\d]*(?:[A-Za-z'\u2019&]+[\s\W\d]*){0,4}$")
+THEME_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>'
+TOK = re.compile(r'\{\{\s*([a-z][a-z0-9.-]*)\s*(?::\s*(\d+)\s*(-)?\s*(\d+)?)?\s*\}\}')
+FLOW = re.compile(r'\{\{\s*flow\s+((?:t\d+\s*(?:-\s*t\d+)?\s*,?\s*)+)\}\}')
+OK_WORDS = re.compile(r"^[\s\W\d]*(?:[^\W\d_'\u2019]+(?:['\u2019][^\W\d_]+)?[\s\W\d]*){0,6}$")
+ROUTER = """(function(){var V=[].slice.call(document.querySelectorAll('[data-view]')),T=document.title;document.documentElement.classList.add('js');
+function show(n,to){var v=V.filter(function(x){return x.getAttribute('data-view')===n})[0]||V[0];if(!v)return;V.forEach(function(x){x.hidden=x!==v});n=v.getAttribute('data-view');document.documentElement.setAttribute('data-page',n);document.title=(v!==V[0]&&v.getAttribute('data-title')?v.getAttribute('data-title')+' | ':'')+T;
+document.querySelectorAll('a[href^="#/"]').forEach(function(a){if(a.getAttribute('href')==='#/'+n)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+if(to)to.scrollIntoView();else window.scrollTo(0,0);document.dispatchEvent(new CustomEvent('rx:view',{detail:{view:n}}));window.dispatchEvent(new Event('resize'));window.dispatchEvent(new Event('scroll'))}
+function go(){var h=decodeURIComponent(location.hash||'');if(h.indexOf('#/')===0)return show(h.slice(2));var el=h.length>1&&document.getElementById(h.slice(1)),v=el&&el.closest('[data-view]');if(v)show(v.getAttribute('data-view'),el);else if(!h)show(V[0]&&V[0].getAttribute('data-view'))}
+window.addEventListener('hashchange',go);window.__rxgo=go})();"""
 
 
 def split(text):
@@ -137,75 +276,145 @@ def split(text):
     return out
 
 
-def problems(p, t, must):
+def ranges(s):
+    out = set()
+    for a, b in re.findall(r't(\d+)(?:\s*(?:-|to|\u2013)\s*t?(\d+))?', s or ''): out.update(range(int(a), int(b or a) + 1) if int(b or a) - int(a) < 900 else [int(a)])
+    return out
+
+
+def used(p):
+    src = p['BODY'] + p['JS'] + p['CSS']; return {int(m.group(1)[1:]) for m in TOK.finditer(src) if re.fullmatch(r't\d+', m.group(1))} | {n for m in FLOW.finditer(src) for n in ranges(m.group(1))}
+
+
+def problems(p, M, brand, left_out=()):
     """What makes a draft unusable before anyone looks at it."""
-    bad = [f'part {k} is missing' for k in PARTS if not p.get(k)]
+    bad = [f'part {k} is missing' for k in PARTS[:5] if not p.get(k) and k != 'JS']
     if bad: return bad
-    body = p['BODY']; used = {m.group(1) for m in TOK.finditer(body + p['JS'] + p['CSS'])}
-    bad += [f'unknown token {{{{{k}}}}}' for k in sorted(used - set(t) - {'theme.icon'})][:8]
-    miss = [k for k in must if k not in used]
-    if miss: bad.append('these must be on the page and are not: ' + ', '.join('{{' + k + '}}' for k in miss[:30]))
-    if 'id="rxTheme"' not in body: bad.append('the light/dark button #rxTheme is missing')
-    if len(re.findall(r'<h1\b', body)) != 1: bad.append('there must be exactly one <h1>')
-    for w, rx in (('<header', r'<header\b[^>]*data-sec='), ('<footer', r'<footer\b[^>]*data-sec=')):
-        if not re.search(rx, body): bad.append(f'{w}> with data-sec is missing')
+    p.setdefault('JS', ''); t = M['t']; body = p['BODY']; ids = {f'i{i["id"]}' for i in M['imgs']} | {f'i{k}' for k in M['same']}; ok = set(t) | ids | set(brand.get('names') or ()) | {'theme.icon'}
+    toks = {m.group(1) for m in TOK.finditer(body + p['JS'] + p['CSS'])}; wrong = sorted(toks - ok)
+    if wrong: bad.append('these tokens do not exist: ' + ', '.join('{{' + k + '}}' for k in wrong[:14]))
+    miss = [k for k in ('phone', 'address', 'email', 'credit') if k in t and k not in toks and not any(t[k] in t[f't{n}'] for n in used(p) if f't{n}' in t)]
+    if miss: bad.append('not on the site: ' + ', '.join('{{' + k + '}}' for k in miss))
+    if brand.get('names') and not toks & set(brand['names']): bad.append('their logo is nowhere on the site')
+    if 'id="rxTheme"' not in body: bad.append('the button #rxTheme is missing')
+    views = re.findall(r'data-view="([^"]+)"', body)
+    if not views or views[0] != 'home': bad.append('there has to be a first <main data-view="home">')
+    for k in ('header', 'footer'):
+        if not re.search(rf'<{k}\b', body): bad.append(f'<{k}> is missing')
+    dead = sorted({x for x in re.findall(r'href="#/([^"]*)"', body) if x not in views})
+    if dead: bad.append('links to pages that do not exist: ' + ', '.join(dead[:8]))
+    idz = set(re.findall(r'\bid="([^"]+)"', body)); dead = sorted({x for x in re.findall(r'href="#([^"/][^"]*)"', body) if x not in idz})
+    if dead: bad.append('links to places that do not exist: #' + ', #'.join(dead[:8]))
     if re.search(r'<script\b|<link\b|<iframe\b|<form\b|\son[a-z]+=', body): bad.append('no scripts, links, frames, forms or inline handlers in BODY')
-    if re.search(r'(?i)https?://(?!fonts\.g|www\.w3\.org)', body + p['CSS'] + p['JS']): bad.append('no outside addresses: use the tokens')
-    if re.search(r'\bfetch\(|XMLHttpRequest|innerHTML\s*=\s*[^;]*location|\beval\(|document\.cookie|localStorage', p['JS']): bad.append('the script may not load, store or evaluate anything')
-    plain = re.sub(r'(?s)<svg.*?</svg>', ' ', body); plain = re.sub(r'(?s)<!--.*?-->', ' ', plain); typed = []
+    out = [u for u in re.findall(r'https?://[^\s"\'()<>]+', body + p['CSS'] + p['JS']) if not re.match(r'https?://(fonts\.g|www\.w3\.org)', u)]
+    if out: bad.append('no typed web addresses, use the link tokens: ' + ', '.join(out[:3]))
+    if re.search(r'\bfetch\(|XMLHttpRequest|\beval\(|document\.cookie|localStorage', p['JS']): bad.append('the script may not load, store or evaluate anything')
+    plain = re.sub(r'(?s)<svg.*?</svg>|<!--.*?-->', ' ', body); typed = []
     for x in re.split(r'<[^>]+>', plain):
-        x = H.unescape(TOK.sub(' ', x)).strip()
+        x = H.unescape(TOK.sub(' ', FLOW.sub(' ', x))).strip()
         if x and (not OK_WORDS.match(x) or re.search(r'\d{3,}|%|\$', x)): typed.append(x[:80])
-    if typed: bad.append('words were typed instead of placed by token (only labels of up to 3 words are allowed): ' + ' | '.join(typed[:6]))
-    if not re.match(r'https://fonts\.googleapis\.com/css2\?', p['FONTS'].split()[0] if p['FONTS'].split() else ''): bad.append('FONTS must be one Google Fonts css2 address')
+    if typed: bad.append('words were typed instead of placed by token: ' + ' | '.join(typed[:8]))
+    if not re.match(r'https://fonts\.googleapis\.com/css2\?', (p['FONTS'].split() or [''])[0]): bad.append('FONTS must be one Google Fonts css2 address')
+    lost = [n for n in M['need'] if n not in used(p) and n not in left_out]; tot = sum(len(M['order'][n][1]) for n in M['need']) or 1; gone = sum(len(M['order'][n][1]) for n in lost)
+    if gone / tot > .06: bad.append(f'{round(100 * gone / tot)}% of their content has no place yet. Missing: ' + '; '.join(f't{n} "{M["order"][n][1][:60]}"' for n in sorted(lost, key=lambda n: -len(M['order'][n][1]))[:26]))
     return bad
 
 
-def fill(p, t):
+def flow(m, M):
+    out, li = [], False
+    for n in sorted(ranges(m.group(1))):
+        if n not in M['order']: continue
+        k, s = M['order'][n]
+        if JUNK.match(s): continue
+        if k == 'li' and not li: out.append('<ul>'); li = True
+        if k != 'li' and li: out.append('</ul>'); li = False
+        tag = {'h1': 'h2', 'h2': 'h2', 'h3': 'h3', 'h4': 'h4', 'h5': 'h4', 'h6': 'h4', 'li': 'li', 'blockquote': 'blockquote', 'summary': 'h3', 'dt': 'h4'}.get(k, 'p'); out.append(f'<{tag}>{e(s)}</{tag}>')
+    return '<div class="flow">' + ''.join(out) + ('</ul>' if li else '') + '</div>'
+
+
+def fill(p, M, url):
+    """url(token) gives the public address of a picture or logo."""
+    t = M['t']
     def sub(m, raw=False):
-        k = m.group(1); v = THEME_ICON if k == 'theme.icon' else t.get(k, '')
+        k = m.group(1)
+        if k == 'theme.icon': return THEME_ICON
+        if re.fullmatch(r'i\d+', k) or k.startswith(('logo', 'symbol')): return url(k)
+        v = t.get(k, '')
         if m.group(2):
             w = v.split(); a = int(m.group(2)); b = (int(m.group(4)) if m.group(4) else len(w)) if m.group(3) else a; v = ' '.join(w[a - 1:b])
-        return v if raw or k in ('theme.icon', 'rating.stars') else e(v)
-    return {'BODY': TOK.sub(sub, p['BODY']), 'CSS': TOK.sub(lambda m: sub(m, True), p['CSS']), 'JS': TOK.sub(lambda m: json.dumps(sub(m, True))[1:-1], p['JS'])}
+        return v if raw or k == 'rating.stars' else e(v)
+    return {'BODY': TOK.sub(sub, FLOW.sub(lambda m: flow(m, M), p['BODY'])), 'CSS': TOK.sub(lambda m: sub(m, True), p['CSS']), 'JS': TOK.sub(lambda m: json.dumps(sub(m, True))[1:-1], p['JS'])}
 
 
-def page(p, t, head, theme_js, switch_js, tracker, sid, origins):
-    f = fill(p, t); body = f['BODY']
-    # where each picture came from, for the checker
+def tag(body):
+    """The markers the tracker and the inspector need, so the designer never has to think about them."""
+    slug = lambda s: re.sub(r'[^a-z0-9]+', '-', H.unescape(re.sub(r'<[^>]+>', '', s)).lower()).strip('-')[:28] or 'x'; n = [0]
+    def sec(m):
+        if 'data-sec=' in m.group(0): return m.group(0)
+        n[0] += 1; c = re.search(r'\b(?:id|class)="([\w-]+)', m.group(2) or ''); return f'<{m.group(1)} data-sec="{(slug(c.group(1)) if c else m.group(1)) + (str(n[0]) if m.group(1) == "section" else "")}"{m.group(2) or ""}>'
+    body = re.sub(r'<(section|header|footer)\b([^>]*)>', sec, body)
+    def act(m):
+        a = m.group(2)
+        if 'data-track=' in a: return m.group(0)
+        h = (re.search(r'href="([^"]*)"', a) or [None, ''])[1]; kind = 'phone' if h.startswith('tel:') else 'email' if h.startswith('mailto:') else 'theme-switch' if 'rxTheme' in a else 'nav-' + h[2:] if h.startswith('#/') else 'nav-' + h[1:] if h.startswith('#') else ('link-' if h else 'button-') + slug(m.group(3))
+        return f'<{m.group(1)} data-track="{e(kind)}"{" target=_blank rel=noopener" if h.startswith("http") and "target=" not in a else ""}{a}>{m.group(3)}</{m.group(1)}>'
+    return re.sub(r'(?s)<(a|button)\b([^>]*)>(.*?)</\1>', act, body)
+
+
+def page(p, M, url, head, theme_js, switch_js, tracker, sid, origins):
+    f = fill(p, M, url); body = tag(f['BODY'])
     body = re.sub(r'<img\b([^>]*?)\ssrc="([^"]+)"', lambda m: f'<img{m.group(1)} src="{m.group(2)}"' + (f' data-orig="{e(origins[H.unescape(m.group(2))])}"' if H.unescape(m.group(2)) in origins else ''), body)
     opens = 'dark' if 'dark' in p['OPENS'].lower() else 'light'
     return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + head
             + f'<script>{theme_js % opens}</script><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{e(p["FONTS"].split()[0].replace("&amp;", "&"))}">'
-            + '<style>\n*,*::before,*::after{box-sizing:border-box}img{max-width:100%}\n' + f['CSS'].replace('</', '<\\/') + '</style></head><body>' + body
-            + f'<script>try{{{chr(10)}(function(){{{f["JS"].replace("</", "<" + chr(92) + "/")}{chr(10)}}})()}}catch(err){{document.documentElement.classList.remove("js");console.error(err)}}</script>'
+            + '<style>\n*,*::before,*::after{box-sizing:border-box}img{max-width:100%}[hidden]{display:none!important}\n' + f['CSS'].replace('</', '<\\/') + '</style></head><body>' + body + f'<script>{ROUTER}</script>'
+            + f'<script>try{{{chr(10)}(function(){{{f["JS"].replace("</", "<" + chr(92) + "/")}{chr(10)}}})()}}catch(err){{document.documentElement.classList.remove("js");console.error(err)}}</script><script>__rxgo()</script>'
             + f'<script>{switch_js}</script><script data-site="{e(sid)}">{tracker}</script></body></html>')
 
 
-def look(html_text, out, count=False):
-    """What a visitor sees: the first screen, then the page scrolled with a wheel, on a computer and a phone. -> [jpeg], [script errors]"""
+def look(html_text, out, count=False, probe=False):
+    """What a visitor sees: the first screen, then the home page scrolled with a wheel, then every other page, on a computer and a phone. -> [jpeg], [faults], how many of the pictures are the computer"""
     from playwright.sync_api import sync_playwright
-    f = os.path.join(out, 'draft.html'); open(f, 'w', encoding='utf-8').write(html_text); errs = []; pics = []; pcs = 0
+    f = os.path.join(out, 'draft.html'); open(f, 'w', encoding='utf-8').write(html_text); errs = []; pics = []; pcs = 0; js = open(os.path.join(ROOT, 'checker', 'probe.js')).read() if probe else ''
     with sync_playwright() as p:
         exe = '/usr/bin/google-chrome'; b = p.chromium.launch(**({'executable_path': exe} if os.path.exists(exe) else {}), args=['--no-sandbox'])
         for kind, vp, most in (('pc', (1440, 900), 25), ('ph', (390, 844), 20)):
             c = b.new_context(viewport={'width': vp[0], 'height': vp[1]}, user_agent='HeadlessChrome radix', is_mobile=kind == 'ph', has_touch=kind == 'ph'); g = c.new_page()
-            g.on('pageerror', lambda x: errs.append(str(x)[:200])); g.on('console', lambda m: errs.append(m.text[:200]) if m.type == 'error' and 'Failed to load' not in m.text else None)
+            g.on('pageerror', lambda x: errs.append('script error: ' + str(x)[:200])); g.on('console', lambda m: errs.append('script error: ' + m.text[:200]) if m.type == 'error' and 'Failed to load' not in m.text else None)
             g.goto('file://' + f, wait_until='load', timeout=60000); g.wait_for_timeout(2600); g.evaluate("()=>{const d=document.querySelector('[data-rx-disclosure]');if(d)d.remove()}")
-            tot = g.evaluate('document.documentElement.scrollHeight'); stride = max(vp[1] * .8, tot / most); fr = []
-            for n in range(most + 1):
-                q = os.path.join(out, f'{kind}{n:02d}.jpg'); g.screenshot(path=q, type='jpeg', quality=80); fr.append({'y': int(g.evaluate('scrollY')), 'file': q})
-                if g.evaluate('scrollY+innerHeight>=document.documentElement.scrollHeight-3'): break
-                for _ in range(8): g.evaluate(f'scrollBy({{top:{stride / 8},behavior:"instant"}})'); g.wait_for_timeout(45)
-                g.wait_for_timeout(750)
+            def roll(name, most):
+                tot = g.evaluate('document.documentElement.scrollHeight'); stride = max(vp[1] * .8, tot / most); fr = []
+                for n in range(most + 1):
+                    q = os.path.join(out, f'{kind}-{name}-{n:02d}.jpg'); g.screenshot(path=q, type='jpeg', quality=80); fr.append({'y': int(g.evaluate('scrollY')), 'file': q, 'name': name})
+                    if g.evaluate('scrollY+innerHeight>=document.documentElement.scrollHeight-3'): break
+                    for _ in range(8): g.evaluate(f'scrollBy({{top:{stride / 8},behavior:"instant"}})'); g.wait_for_timeout(45)
+                    g.wait_for_timeout(700)
+                if probe:
+                    for flip in (0, 1):
+                        L = g.evaluate(js, 'layout'); w = f'{name} page, {"computer" if kind == "pc" else "phone"}{", other theme" if flip else ""}'
+                        if L['sideways'] > 1: errs.append(f'{w}: the page scrolls sideways by {L["sideways"]}px')
+                        errs.extend(f'{w}: text cut off: "{x["text"]}" in {x["el"]}' for x in L['cut'][:3]); errs.extend(f'{w}: words over words: "{x["a"]}" over "{x["b"]}"' for x in L['over'][:3])
+                        q = [x for x in g.evaluate(js, 'contrast')['bad'] if x['ratio'] < x['need'] * .85]
+                        if q: errs.append(f'{w}: hard to read: ' + '; '.join(f'"{x["text"]}" {x["ratio"]}:1' for x in q[:4]))
+                        g.evaluate("()=>{const h=document.documentElement;h.dataset.theme=h.dataset.theme==='dark'?'light':'dark'}"); g.wait_for_timeout(350)
+                return fr
+            fr = roll('home', most)
             if kind == 'pc':
                 pics.append(open(fr[0]['file'], 'rb').read())
                 for k in range(1, len(fr), 6): pics.append(REC.sheet(fr[k:k + 6], 3, 640))
             else:
                 for k in range(0, len(fr), 10): pics.append(REC.sheet(fr[k:k + 10], 5, 300))
-            c.close(); pcs = pcs if kind == 'ph' else len(pics)
+            views = g.evaluate("[...document.querySelectorAll('[data-view]')].map(v=>v.dataset.view).slice(1)"); more = []
+            for v in views[:14]:
+                g.evaluate('v=>{location.hash="#/"+v}', v); g.wait_for_timeout(1100); more += roll(v, 4 if kind == 'pc' else 3)
+            if kind == 'pc':
+                for k in range(0, min(len(more), 27), 9): pics.append(REC.sheet(more[k:k + 9], 3, 600))
+            else:
+                for k in range(0, min(len(more), 24), 12): pics.append(REC.sheet(more[k:k + 12], 6, 280))
+            if kind == 'pc': pcs = len(pics)
+            c.close()
         b.close()
-    errs = list(dict.fromkeys(errs))[:6]
+    errs = list(dict.fromkeys(errs))[:24]
     return (pics, errs, pcs) if count else (pics, errs)
 
 
@@ -215,62 +424,76 @@ def apply(p, edits):
         k = x.get('part')
         if k not in ('CSS', 'BODY', 'JS', 'FONTS', 'OPENS'): missed += 1; continue
         if x.get('append'): p[k] += '\n' + x['append']; continue
+        if x.get('view') and k == 'BODY':
+            m = re.search(rf'(?s)(<main\b[^>]*data-view="{re.escape(x["view"])}"[^>]*>)(.*?)(</main>)', p[k])
+            if m: p[k] = p[k][:m.end(1)] + re.sub(r'(?s)^\s*<main\b[^>]*>|</main>\s*$', '', x.get('replace') or '') + p[k][m.start(3):]
+            else: missed += 1
+            continue
         if x.get('find') and p[k].count(x['find']) == 1: p[k] = p[k].replace(x['find'], x.get('replace') or '')
         elif k in ('FONTS', 'OPENS') and x.get('replace'): p[k] = x['replace']
         else: missed += 1
     return p, missed
 
 
-def photo_sheet(imgs):
-    from PIL import Image, ImageDraw, ImageFont
-    W = 380; cols = 4; o = Image.new('RGB', (cols * W, (len(imgs) + cols - 1) // cols * 300), 'white'); d = ImageDraw.Draw(o)
-    for n, i in enumerate(imgs):
-        im = Image.open(io.BytesIO(i['data'])).convert('RGB'); im.thumbnail((W - 8, 268)); x, y = n % cols * W + 4, n // cols * 300; o.paste(im, (x, y + 28)); d.text((x + 2, y + 4), f'img.{n + 1}', fill='black', font=ImageFont.load_default(18))
-    b = io.BytesIO(); o.save(b, 'JPEG', quality=84); return b.getvalue()
+# ---------- the work ----------
+def critique(name, biz, direction, found, before, shots, orders):
+    """before: pictures of the current site and the reference. A fresh pair of eyes, never shown the code."""
+    a, i = ai.ask_json(CRITIC.format(name=name, biz=biz, direction=direction[:5000], taste=TASTE, order=orders, found=('A machine also found (check them on screen, some may be on purpose):\n- ' + '\n- '.join(found[:14])) if found else ''), before + shots,
+                       valid=lambda d: all(isinstance(d.get(k), (int, float)) for k in ('brand', 'reference', 'craft', 'content')) and isinstance(d.get('fix'), list) and isinstance(d.get('show_owner'), bool), timeout=600, best='top')
+    return a, i
 
 
-def write(make_page, t, must, imgs, logo_note, bp, order, biz, x, name, layers, machine, draft=None, told=None, other='', rounds=3, say=print):
-    """-> (page html, parts, info). make_page(parts) builds the full page; machine(html) returns what the automatic inspector finds."""
-    info = {'models': [], 'rounds': []}; lst = listing(t, must, imgs, logo_note); refpics = bp['frames'][:9]
-    color = '\n'.join(filter(None, [f"This business's own color, for highlights and buttons instead of the reference's: {x['accent']} ({(x.get('adapt_why') or {}).get('colors', '')})" if x.get('accent') else '',
-                                    f"For large dark or colored areas: {x['deep']}" if x.get('deep') else '', ('The studio owner does not want these parts of this reference; solve them in another way: ' + ', '.join(x['leave_out'])) if x.get('leave_out') else '', 'Keep the reference\'s color rhythm (where it is light, dark, loud or quiet), in this business\'s colors.']))
-    if draft: p = draft
+def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machine, other='', draft=None, told=None, rounds=4, say=print):
+    """-> (page html, parts, info)"""
+    info = {'models': [], 'rounds': []}; facts = fact_list(M, brand); pics_all = picture_sheets(M['imgs']); B = brand.get('read') or {}
+    brand_txt = json.dumps(B, ensure_ascii=False)[:5200]; refpics = bp['frames'][:8]; sheet = [brand['sheet']] if brand.get('sheet') else []; now = (orig.get('shots') or [])[:3]
+    desc = lambda g: '; '.join(f'{a} to {b} {w}' if b > a else f'{a} {w}' for a, b, w in g)
+    def order(parts):
+        g, n = [], 1
+        for k, w in parts:
+            if k: g.append((n, n + k - 1, w)); n += k
+        return desc(g)
+    base = [(len(now), 'their current website (home page large, then its other pages)'), (len(sheet), 'their real logo in the versions available'), (len(pics_all), 'all their pictures with numbers'), (len(refpics), f'the reference ({bporder})')]; bpics = now + sheet + pics_all + refpics
+    if draft: p, direction, left = draft['parts'], draft['direction'], set(draft['left'])
     else:
-        ask = WRITE.format(nref=len(refpics), order=order, blueprint=bp['text'], biz=biz, why=x.get('why') or '', color=color, listing=lst, rules=RULES, photos=f', with its photos in picture {len(refpics) + 1}' if imgs else '',
-                           others=other, layers=', '.join(f'"{k}" ({v})' for k, v in layers.items()))
-        pics = refpics + ([photo_sheet(imgs)] if imgs else []); note = ''; p = None
+        direction, i = ai.ask_text(DIRECT.format(name=name, order=order(base), biz=biz, brand=brand_txt, why=why, blueprint=bp['text'][:15000], material=M['text'], facts=facts, others=other, taste=TASTE), bpics, valid=lambda s: None if 'PAGES' in s and 'LOGO' in s and len(s) > 2500 else 'the direction is incomplete')
+        info['models'].append(i['model']); say(f'direction by {i["model"]} in {i["seconds"]}s, {len(direction)} characters'); m = re.search(r'(?s)LEAVE OUT\W*(.*?)(?:\n\W*PHONE\b|$)', direction); left = ranges(m.group(1)) if m else set()
+        ask = BUILD.format(name=name, order=order(base), direction=direction, blueprint=bp['text'][:15000], material=M['text'], facts=facts, taste=TASTE, layers=', '.join(f'"{k}" ({v})' for k, v in layers.items())); note = ''; bad = ['not written']
         for n in range(3):
-            text, i = ai.ask_text(ask + note, pics, valid=lambda s: None if all(f'==={k}===' in s for k in PARTS[:5]) else 'the page came back incomplete'); info['models'].append(i['model']); p = split(text); p.setdefault('SOURCES', '{}'); bad = problems(p, t, must); say(f'draft {n + 1}: {len(text)} characters by {i["model"]} in {i["seconds"]}s, {bad or "usable"}')
-            if not bad: break
-            if n < 2 and len(bad) <= 4:      # small slips: have them corrected instead of writing it all again
-                p2 = mend(p, bad, lst); bad2 = problems(p2, t, must) if p2 else bad
-                if p2 and not bad2: p = p2; bad = []; break
-                if p2 and len(bad2) < len(bad): p, bad = p2, bad2
-            note = '\n\nYour last draft could not be used: ' + '; '.join(bad) + '. Write the full page again without these faults.'
-        if bad: raise RuntimeError('the page could not be written properly: ' + '; '.join(bad)[:300])
-    best = None; tmp = tempfile.mkdtemp(prefix='draft-'); say('looking at drafts in ' + tmp)
+            text, i = ai.ask_text(ask + note, bpics, valid=lambda s: None if all(f'==={k}===' in s for k in PARTS[:5]) else 'the site came back incomplete', timeout=1500); info['models'].append(i['model']); p = split(text); p.setdefault('SOURCES', '{}'); bad = problems(p, M, brand, left); say(f'draft {n + 1}: {len(text)} characters by {i["model"]} in {i["seconds"]}s, {len(re.findall("data-view=", p.get("BODY", "")))} pages, {[b[:160] for b in bad] or "usable"}')
+            for k in range(2):
+                if not bad or 'is missing' in bad[0]: break
+                q = mend(p, bad, M, facts)
+                if not q: break
+                b2 = problems(q, M, brand, left)
+                if len(b2) < len(bad) or len(' '.join(b2)) < len(' '.join(bad)): p, bad = q, b2; say(f'  mended, left: {[b[:120] for b in bad]}')
+                else: break
+            if not bad or all('no place yet' in b for b in bad): break
+            note = '\n\nYour last draft could not be used: ' + '; '.join(bad)[:2500] + '. Write it all again without these faults.'
+        if bad and not all('no place yet' in b for b in bad): raise RuntimeError('the site could not be written properly: ' + '; '.join(bad)[:300])
+    best = None; tmp = tempfile.mkdtemp(prefix='draft-'); say('looking at drafts in ' + tmp); before = now[:2] + refpics[:5]
     for n in range(rounds):
-        html_text = make_page(p); shots, errs = look(html_text, tmp); found = list(told or []) + [f'script error: {x_}' for x_ in errs] + machine(html_text); told = None
-        code = '\n'.join(f'==={k}===\n{p[k]}' for k in PARTS[:5]); sig = bp['text'][bp['text'].find('SIGNATURE'):][:6500]; pics = refpics[:6] + shots[:10]
-        a, i = ai.ask_json(REVIEW.format(nref=len(refpics[:6]), order=order, name=name, sig=sig, found='\n'.join('- ' + str(f)[:260] for f in found[:16]) or 'none', rules=RULES + '\n\nTOKENS\n' + lst, code=code), pics,
-                           valid=lambda d: isinstance(d.get('edits'), list) and isinstance(d.get('likeness'), (int, float)) and isinstance(d.get('quality'), (int, float)), timeout=900, best=True)
-        score = a['likeness'] + a['quality'] - 1.5 * min(4, len(found)); info['rounds'].append({'likeness': a['likeness'], 'quality': a['quality'], 'machine': len(found), 'faults': a.get('faults', [])[:6], 'model': i['model']})
-        say(f'look {n + 1}: likeness {a["likeness"]}, quality {a["quality"]}, machine found {len(found)}: {found[:4]} | {a.get("faults", [])[:4]}')
-        if best is None or score > best[0]: best = (score, p, html_text, found)
-        if not a['edits'] or (a['likeness'] >= 8.5 and a['quality'] >= 8.5 and not found): break
-        q, missed = apply(p, a['edits']); bad = problems(q, t, must)
-        if bad: q2 = mend(q, bad, lst); bad = problems(q2, t, must) if q2 else bad; q = q2 or q
-        if bad: say(f'  corrections left faults and were dropped: {bad[:3]}'); break
-        say(f'  {len(a["edits"]) - missed} corrections made, {missed} did not fit'); p = q
-    else:
-        html_text = make_page(p); found = machine(html_text)      # the last corrections, not looked at yet, count only when they did not make it worse
-        if len(found) <= len(best[3]): best = (best[0] + .1, p, html_text, found)
-    info['left'] = best[3]; return best[2], best[1], info
+        html_text = make_page(p); shots, errs, pcs = look(html_text, tmp, True, True); found = list(told or []) + errs + machine(html_text); told = None; found = list(dict.fromkeys(found))
+        o = order([(len(now[:2]), 'their current website'), (len(refpics[:5]), 'the reference'), (pcs, 'THE REDESIGN on a computer: the first screen, then the home page while scrolling, then the other pages (each screen carries its page name)' ), (len(shots) - pcs, 'the redesign on a phone')])
+        a, i = critique(name, biz, direction, found, before, shots, o); score = a['brand'] + a['reference'] + a['craft'] * 1.5 + a['content'] - .6 * min(8, len(found)) + 3 * a['show_owner']
+        info['rounds'].append({k: a.get(k) for k in ('brand', 'reference', 'craft', 'content', 'show_owner', 'looks_cheap')} | {'machine': len(found), 'fix': [f'{x.get("where")}: {x.get("what")}'[:200] for x in a['fix'][:8]]}); say(f'look {n + 1}: brand {a["brand"]} reference {a["reference"]} craft {a["craft"]} content {a["content"]} show owner {a["show_owner"]}, machine {len(found)} {found[:3]}\n   cheap: {a.get("looks_cheap")}\n   fix: ' + '\n        '.join(f'{x.get("where")}: {x.get("what")}'[:220] for x in a['fix'][:8]))
+        if best is None or score > best[0]: best = (score, p, html_text, found, a)
+        elif score < best[0] - 2: p = best[1]      # it got worse: start again from the better one
+        if n == rounds - 1 or (a['show_owner'] and min(a['brand'], a['reference'], a['craft'], a['content']) >= 8 and a['craft'] >= 8.5 and not found): break
+        notes = json.dumps({'looks_cheap': a.get('looks_cheap'), 'fix': a['fix']}, ensure_ascii=False, indent=1); code = '\n'.join(f'==={k}===\n{p[k]}' for k in PARTS[:5])
+        try: r, i = ai.ask_json(FIX.format(name=name, order=o + '; the last ones: their logo versions and all their pictures', notes=notes, found=('A machine found:\n- ' + '\n- '.join(found[:20])) if found else '', direction=direction, taste=TASTE, material=M['text'], facts=facts, code=code), before[-3:] + shots + sheet + pics_all, valid=lambda d: isinstance(d.get('edits'), list) and d['edits'], timeout=1500, best='top')
+        except Exception as ex: say('  could not be corrected: ' + str(ex)[:200]); break
+        q, missed = apply(p, r['edits']); bad = problems(q, M, brand, left)
+        if bad: q2 = mend(q, bad, M, facts); b2 = problems(q2, M, brand, left) if q2 else bad; q, bad = (q2, b2) if q2 and len(b2) <= len(bad) else (q, bad)
+        if bad and not all('no place yet' in b for b in bad): say(f'  corrections left faults and were dropped: {[b[:160] for b in bad[:3]]}'); continue
+        say(f'  {len(r["edits"]) - missed} corrections made, {missed} did not fit, by {i["model"]} in {i["seconds"]}s'); p = q
+    info['left'] = best[3]; info['verdict'] = {k: best[4][k] for k in ('brand', 'reference', 'craft', 'content', 'show_owner')}
+    return best[2], best[1], {**info, 'direction': direction, 'left_out': sorted(left)}
 
 
-def mend(p, bad, lst):
+def mend(p, bad, M, facts):
     try:
-        a, _ = ai.ask_json('This page code has faults that keep it from being used:\n' + '\n'.join('- ' + b for b in bad) + '\n\nCorrect only these, keeping the design. Give edits: "find" must be copied exactly from the code and occur exactly once in that part.\n' + RULES + '\n\nTOKENS\n' + lst +
-                           '\n\nJSON shape: {"edits": [{"part": "BODY", "find": "...", "replace": "..."}, {"part": "CSS", "append": "..."}]}\n\nTHE CODE\n' + '\n'.join(f'==={k}===\n{p[k]}' for k in PARTS[:5]), valid=lambda d: isinstance(d.get('edits'), list), timeout=600, best=True)
+        a, _ = ai.ask_json('The code of this site has faults that keep it from being used:\n' + '\n'.join('- ' + b for b in bad) + '\n\nCorrect only these, keeping the design and doing it as well as the rest. Their words go in only by token ({{t12}}, {{t12:1-4}}, {{flow t40-t58}}), pictures {{i7}}, links {{link3}}; you may type only interface labels of up to 4 words. Content that has no place yet goes where it belongs in context, on the page about that subject.\n'
+                           'Answer with edits: "find" is copied exactly from the code and occurs exactly once in that part. {"part": "CSS", "append": "..."} adds styles; {"part": "BODY", "view": "name", "replace": "..."} replaces everything inside that page.\nJSON shape: {"edits": [{"part": "BODY", "find": "...", "replace": "..."}]}\n\nTHEIR MATERIAL\n' + M['text'] + '\n\nFACTS\n' + facts + '\n\nTHE CODE\n' + '\n'.join(f'==={k}===\n{p[k]}' for k in PARTS[:5]), valid=lambda d: isinstance(d.get('edits'), list), timeout=1200, best='top')
         return apply(p, a['edits'])[0]
     except Exception: return None

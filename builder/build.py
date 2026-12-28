@@ -361,30 +361,30 @@ def rating_of(F, lead, c):
     five = ''.join(f'<path transform="translate({k * 22})" d="{star}"/>' for k in range(5))
     return {'rating': f'{r:.1f}', 'nrev': f'{int(n):,} Google reviews', 'stars': f'<svg class="rx-stars" viewBox="0 0 108 20" role="img" aria-label="{r:.1f} out of 5 stars"><g class="off" opacity=".25">{five}</g><g class="on" clip-path="url(#rxsc)">{five}</g><clipPath id="rxsc"><rect width="{(int(r) + (r % 1)) * 22 - (2 if r == int(r) else 0):.1f}" height="20"/></clipPath></svg>'}
 
-def design_page(a, F, c, imgs, logo, logo_orig, sid, ref, x, detail, draft, told):
-    """The page itself: written for this one business around its reference (builder/author.py)."""
+def design_page(a, F, sid, ref, x, detail, draft, told, orig, brand):
+    """The site itself: directed, written and judged for this one business (builder/author.py)."""
     import subprocess, author
     from design import blueprint as BP, trace as TR
     from reader.understand import for_prompt
     brief = F['brief']; lead = F.get('lead') or {}; name = clean_name(lead.get('name') or F.get('site_name') or F.get('title'))
     phone_txt, phone_d = fmt_phone(lead.get('phone') or next(iter(F.get('phones') or []), ''))
     if phone_d and phone_d not in FX.phone_set(F): phone_txt = phone_d = None
-    email = brief.get('email'); maps = google_listing(F); names = brief.get('names') or {'offer': 'Services', 'photos': 'Photos', 'about': 'About'}
-    if c.get('people') and re.search(r'(?i)meet|team|people|staff|attorneys', names['about']): names = {**names, 'about': 'About'}
-    extra = {'name': name, 'label': brief.get('label') or (lead.get('niche') or '').title(), 'city': lead.get('city'), 'names': names, 'hours': hours_rows(F), 'phone': phone_txt, 'phone_link': phone_d and f'tel:+1{phone_d}',
-             'address': lead.get('address') or (F.get('business') or {}).get('address'), 'map': maps, 'email': email, 'actions': actions(F, phone_txt, phone_d, email, maps)[:2],
-             'social': [(SOC_NAMES.get(k, k.title()), v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')][:6], **rating_of(F, lead, c)}
-    t, must = author.tokens(F, c, imgs, logo, extra); origins = {i['url']: i['src'] for i in imgs}
-    for r in [*(c.get('services') or []), *(c.get('people') or [])]:
-        if r.get('img'): origins[r['img']['url']] = r['img']['src']
-    if logo: origins[logo] = logo_orig or logo
-    ratio = logo_ratio(logo) if logo else 0
+    extra = {'name': name, 'city': lead.get('city'), 'hours': hours_rows(F), 'phone': phone_txt, 'phone_link': phone_d and f'tel:+1{phone_d}', 'address': lead.get('address') or (F.get('business') or {}).get('address'), 'map': google_listing(F), 'email': brief.get('email'),
+             'social': [(SOC_NAMES.get(k, k.title()), v) for k, v in (F.get('social') or {}).items() if isinstance(v, str) and v.startswith('http')][:6], **rating_of(F, lead, {})}
+    M = author.load_pictures(author.material(F, orig, brand, extra)); by = {i['id']: i for i in M['imgs']}; brand['size'] = (brand.get('logo') or {}).get('sizes') or {}; put = {}; origins = {}
+    detail['material'] = {'lines': len(M['order']), 'pictures': len(M['imgs']), 'pages_read': len(orig.get('pages') or []), 'logo': (brand.get('logo') or {}).get('spells')}
+    print(json.dumps(detail['material']), flush=True)
+    def url(k):      # copied beside the new site the first time it is used, so nothing depends on the old one
+        if k not in put:
+            if re.fullmatch(r'i\d+', k):
+                n = int(k[1:]); i = by.get(M['same'].get(n, n)); d = i['data']; h = hashlib.sha1(d).hexdigest()[:10]; put[k] = upload(f'{sid}/img-{h}.webp', d, 'image/webp') if not a.no_upload else i['src']; origins[put[k]] = i['src'] or put[k]
+            else: d = brand['files'][k]; put[k] = upload(f'{sid}/{k}-{hashlib.sha1(d).hexdigest()[:8]}.png', d, 'image/png'); origins[put[k]] = 'their-logo:' + k
+        return put[k]
     tracker = open(os.path.join(ROOT, 'tracker', 'tracker.js')).read().replace('</', '<\\/')
-    title = name + (f" | {extra['label']} in {extra['city']}" if extra['city'] and extra['label'] else '')
-    head = (f'<title>{e(title)}</title><meta name="description" content="{e(c["subhead"] or F.get("description") or "")}"><meta name="robots" content="noindex"><meta property="og:title" content="{e(name)}">'
-            + (f'<meta property="og:image" content="{e(imgs[0]["url"])}">' if imgs else '') + f'<meta name="rx-style" content="ref-{e(ref["id"])}"><meta name="rx-ref" content="{e(ref["id"])}">')
-    make = lambda p: author.page(p, t, head, THEME_JS, SWITCH_JS, tracker, sid, origins)
-    C = FX.corpus(F)
+    title = name + (f" | {brief.get('label')} in {extra['city']}" if extra['city'] and brief.get('label') else '')
+    head = (f'<title>{e(title)}</title><meta name="description" content="{e(F.get("description") or "")}"><meta name="robots" content="noindex"><meta property="og:title" content="{e(name)}">'
+            + f'<meta name="rx-style" content="ref-{e(ref["id"])}"><meta name="rx-ref" content="{e(ref["id"])}">' + (f'<link rel="icon" href="{e(F["icon"])}">' if str(F.get('icon')).startswith('https') else ''))
+    make = lambda p: author.page(p, M, url, head, THEME_JS, SWITCH_JS, tracker, sid, origins); C = FX.corpus(F)
     def machine(html_text):
         f = a.out + '.look.html'; open(f, 'w', encoding='utf-8').write(html_text); out = final_check(html_text, F, sid, C)
         try:
@@ -392,15 +392,14 @@ def design_page(a, F, c, imgs, logo, logo_orig, sid, ref, x, detail, draft, told
             out += [p for p in json.loads(r.stdout.strip().splitlines()[-1])['problems'] if not re.match(r'a_b_differ|purpose|look|score |note:', p)]
         except Exception as ex: out.append('the inspector could not run: ' + str(ex)[:100])
         return list(dict.fromkeys(out))
-    bp = BP.get(ref); photos = REFS._describe(F)[0].split('Its own words:')[0]
-    sib = REFS.siblings(ref['id'], a.lead); other = 'Do it differently from the other version of this site, which follows the same reference: another opening, another order, other signature moves in front.' if x.get('again') else ''
-    if sib: other += '\nOther businesses already have pages that follow this same reference. Yours must not look like their twin: lead with other signature moves, other typefaces of the same character, another order and another way of listing. What theirs do:\n- ' + '\n- '.join(sib)
-    page, parts, info = author.write(make, t, must, imgs, (f'{ratio:.1f} times as wide as tall' + (' and it already spells out the name' if ratio >= 1.55 else '')) if logo else '', bp, '; '.join(bp['names']), photos, x, name,
-                                     {k: v[0] for k, v in TR.LAYERS.items()}, machine, draft, told, other, 2 if draft else 3)
-    detail['design'] = info
+    bp = BP.get(ref); sib = REFS.siblings(ref['id'], a.lead); other = 'The other version of this site follows the same reference: find a different idea, opening and order.' if x.get('again') else ''
+    if sib: other += '\nOther businesses already have sites that follow this same reference. Yours must not look like their twin. What theirs do:\n- ' + '\n- '.join(sib)
+    page, parts, info = author.write(M, brand, orig, bp, '; '.join(bp['names']), name + '\n' + for_prompt(brief), x.get('why') or '', name, {k: v[0] for k, v in TR.LAYERS.items()}, make, machine, other, draft, told, 2 if draft else 3, say=lambda s: print(s, flush=True))
+    detail['design'] = {k: v for k, v in info.items() if k != 'direction'}
+    json.dump({'ref': ref['id'], 'parts': parts, 'direction': info['direction'], 'left': info['left_out']}, open(a.out + '.draft', 'w'))
     try: src = json.loads(parts['SOURCES'][parts['SOURCES'].index('{'):parts['SOURCES'].rindex('}') + 1])
     except Exception: src = {}
-    return page, parts, src
+    return page, parts, src, info, M
 
 REQUIRED = ['id="rxTheme"', 'data-sec="', 'data-track="']
 from checker.rules import NOTICE_RX as NOTICE   # one rule for both: a bakery selling cookies is not a cookie banner
@@ -453,33 +452,25 @@ def main():
         detail['reference'] = {'id': ref['id'], 'url': ref['url'], 'found_under': ref['search_label'], 'fit': why['fit'], 'why': why['why']}
         kept = seen(a.out + '.draft') if problems else None      # turned down by the inspector: the same page is corrected, not thrown away
         if kept and str(kept.get('ref')) != str(ref['id']): kept = None
-        C = FX.corpus(F)
-        t1 = time.time(); imgs, notes = gather_images(F, sid, not a.no_upload); imgs, detail['photo_pick'] = choose_photos(imgs, name, F['brief'], problems=problems); logo, logo_orig = gather_logo(F, sid, not a.no_upload)
-        detail['images'] = len(imgs); detail['logo'] = bool(logo); detail['image_seconds'] = round(time.time() - t1, 1)
-        t1 = time.time(); c, info = copy_writer.write(F, a.version, C, seen(os.environ.get('RX_FIRST') or ''), problems, len(imgs)); detail['copy'] = info; detail['copy_seconds'] = round(time.time() - t1, 1)
-        if sum(bool(x.get('price')) for x in c['services']) >= 3 and (F.get('store') or F['brief']['action']['do'] == 'shop'): detail['products'] = labeled_photos(F, c['services'], sid, not a.no_upload, 'product', 3)
-        if c.get('people'):
-            detail['people_photos'] = labeled_photos(F, c['people'], sid, not a.no_upload, 'person', 1); faces = [p['img']['ahash'] for p in c['people'] if p.get('img')]
-            left = [i for i in imgs if base_key(i['src']) not in F.get('_shown', ()) and not any(bin(i['ahash'] ^ x).count('1') <= 20 for x in faces)]      # a portrait shown with its name is not shown again among the photos
-            if any(i.get('top') for i in left) or not any(i.get('top') for i in imgs): imgs = left
-        if kept: c = kept['c']; imgs = [{**i, 'data': fetch(i['url'])[0]} for i in kept['imgs']]
-        page, parts, sources = design_page(a, F, c, imgs, logo, logo_orig, sid, ref, why, detail, kept and kept['parts'], problems if kept else None)
-        json.dump({'ref': ref['id'], 'parts': parts, 'c': c, 'imgs': [{k: v for k, v in i.items() if k != 'data'} for i in imgs]}, open(a.out + '.draft', 'w'), default=str)
+        from reader import original
+        from design import brand as BRAND
+        t1 = time.time(); orig = original.get(a.lead, F); original.merge(a.lead, F); brand = BRAND.get(a.lead, F, orig); C = FX.corpus(F); detail['study_seconds'] = round(time.time() - t1, 1)
+        page, parts, sources, info, M = design_page(a, F, sid, ref, why, detail, kept, problems if kept else None, orig, brand)
         probs = final_check(page, F, sid, C)
         if probs: raise RuntimeError('facts check failed: ' + '; '.join(probs[:5]))
         detail['sections'] = re.findall(r'data-sec="([^"]+)"', page)
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         open(a.out, 'w', encoding='utf-8').write(page)
         from design import trace as TR
-        b = F['brief']; acts = [x['do'] for x in actions(F, *fmt_phone(lead.get('phone') or next(iter(F.get('phones') or []), '')), b.get('email'), google_listing(F))[:2]]
-        own = [{'title': 'Words', 'now': f"All of it is the business's own writing, picked from {info['lines']} lines it published. The headline is from: {info.get('headline_from') or 'their page'}"},
-               {'title': 'Photos', 'now': f"{len(imgs)} of the {(detail['photo_pick'] or {}).get('shown') or 0} photos the business published. {(detail['photo_pick'] or {}).get('why') or ''}".strip()},
-               {'title': 'Main button', 'now': f"{', then '.join(acts)}. {b.get('customers') or ''}"}, {'title': 'Section names', 'now': ', '.join(b['names'].values())}, {'title': 'The feel it aimed for', 'now': b.get('feel') or ''}]
+        n_pics = len(set(re.findall(r'data-orig="([^"]+)"', page))); idea = re.search(r'(?s)IDEA\W*(.+?)\n\s*\W*LOOK\b', info['direction'])
+        own = [{'title': 'The idea', 'now': (idea.group(1).strip(' *#\n') if idea else '')[:500]}, {'title': 'Words', 'now': f"All of it is the business's own writing, word for word, from {len(orig.get('pages') or []) or 1} page{'s' if len(orig.get('pages') or []) != 1 else ''} it published."},
+               {'title': 'Photos', 'now': f"{n_pics} of the {len(M['imgs'])} pictures the business has shown."}, {'title': 'Logo', 'now': f"Their own logo ({(brand.get('logo') or {}).get('spells')}), cut out cleanly from the original." if brand.get('names') else 'No usable logo was found, so the name is set in type.'},
+               {'title': 'Brand colors', 'now': '; '.join(f"{c.get('hex')} {c.get('role')}"[:90] for c in ((brand.get('read') or {}).get('colors') or [])[:4])}]
         base = REFS.study(ref); tr = TR.build(ref, why, sources, REFS.locate(ref, base), own, 'dark' if 'dark' in parts['OPENS'].lower() else 'light')
-        json.dump({'headline': c['headline'], 'subhead': c['subhead'], 'trace': tr}, open(state, 'w'))
+        h1 = re.search(r'(?s)<h1\b[^>]*>(.*?)</h1>', page); json.dump({'headline': re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', h1.group(1))).strip() if h1 else name, 'subhead': '', 'direction': info['direction'][:3000], 'trace': tr}, open(state, 'w'))
         detail['seconds'] = round(time.time() - t0, 1); detail['bytes'] = len(page)
         if not a.no_log: log(a.lead, True, detail)
-        print(f"built {sid} -> {a.out} ({len(page)//1024} KB, reference {ref['id']}, {len(imgs)} images, {detail['seconds']}s, copy by {info['model']})")
+        print(f"built {sid} -> {a.out} ({len(page)//1024} KB, reference {ref['id']}, {n_pics} pictures, {detail['seconds']}s, verdict {info['verdict']})")
         return 0
     except BaseException as ex:
         if os.environ.get('RX_DEBUG'):

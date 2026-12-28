@@ -35,6 +35,7 @@ def corpus(F):
         parts += (p.get('text') or []) + (p.get('short') or [])
     parts += [f"{x.get('name')} {x.get('price') or ''}" for x in F.get('services') or []]
     parts += F.get('hours_found') or []
+    parts += (F.get('original') or {}).get('text') or []
     parts += F.get('about_text') or []
     parts += F.get('emails') or []
     parts += F.get('phones') or []

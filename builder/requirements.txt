@@ -1,3 +1,5 @@
 wordfreq
 Pillow
 playwright
+cairosvg
+numpy

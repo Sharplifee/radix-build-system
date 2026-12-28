@@ -201,6 +201,15 @@ def plan(F):
             except Exception: pass
     except ImportError: pass
     if mine: pics.append(_sheet(mine, 300, 240))
+    seen = []      # the real thing: their current site as it looks, their logo and what their brand is made of
+    try:
+        from reader import original
+        from design import brand as BRAND
+        o = original.get(me, F); b = BRAND.get(me, F, o)
+        if o['shots']: pics.append(o['shots'][0]); seen.append(f'picture {len(pics)} is their current home page')
+        if b.get('sheet'): pics.append(b['sheet']); seen.append(f'picture {len(pics)} their logo')
+        biz += '\nTheir brand: ' + json.dumps({k: b['read'].get(k) for k in ('colors', 'lettering', 'motifs', 'voice', 'avoid')}, ensure_ascii=False)[:2600]
+    except Exception as ex: sys.stderr.write('plan without the original site: ' + str(ex)[:160] + '\n')
     lines = []
     for r in order:
         k = str(r['id']); sig = re.findall(r'(?m)^\W*\d\W+(.{8,140}?)\**\s*$', bps[k]['text'][bps[k]['text'].find('SIGNATURE'):][:9000])[:8]
@@ -211,13 +220,13 @@ def plan(F):
         ch = d.get('chosen')
         return isinstance(ch, list) and isinstance(d.get('fit'), dict) and set(map(str, d['fit'])) >= ids and len(ch) <= 6 and len({str(x.get('id')) for x in ch}) == len(ch) and all(
             str(x.get('id')) in ids and all(x.get(k) is None or SE.HEX.match(str(x[k])) for k in ('accent', 'deep')) for x in ch)
-    a, info = ai.ask_json(PLAN.format(said=' Parts the owner does not want from a design are left out of the page that follows it.' if said else '', biz=biz, refs='\n'.join(lines), more='; picture 2 shows photos this business already has' if mine else ''), pics, valid=ok, timeout=240, best=True)
+    a, info = ai.ask_json(PLAN.format(said=' Parts the owner does not want from a design are left out of the page that follows it.' if said else '', biz=biz, refs='\n'.join(lines), more=('; picture 2 shows photos this business already has' if mine else '') + ''.join('; ' + x for x in seen)), pics, valid=ok, timeout=300, best='top')
     fit = {k: float(v) for k, v in ((str(k), v) for k, v in a['fit'].items()) if k in ids}
     got = [{'id': str(x['id']), 'fit': fit[str(x['id'])], 'why': (str(x.get('why') or '') + ' ' + str(x.get('carry') or '')).strip()[:900], 'accent': x.get('accent'), 'deep': x.get('deep'),
             'adapt_why': {'colors': 'Buttons and highlights: ' + str(x.get('accent_why') or 'fitted to this business')[:120]} if x.get('accent') else {},
             'leave_out': [TR.LAYERS[l][0] for l, w in (said.get(str(x['id'])) or {}).items() if w == 'avoid' and l in TR.LAYERS]} for x in a['chosen'] if fit[str(x['id'])] >= MIN_FIT]
-    # two sites from this studio must not look like siblings: every design that suits this business is on the list by now, so the one recent sites used least goes first
-    got.sort(key=lambda x: (used.get(x['id'], 0), -x['fit'])); got = got[:3]
+    # two sites from this studio must not look like siblings: every design that suits this business is on the list by now, so the best fit wins, and between near equals the one recent sites used least
+    got.sort(key=lambda x: used.get(x['id'], 0) * .75 - x['fit']); got = got[:3]
     if got and me: _db('radix_design_picks?on_conflict=lead_id', 'POST', {'lead_id': me, 'ref_ids': [x['id'] for x in got[:2]], 'picked_at': __import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat()}, 'resolution=merge-duplicates,return=minimal')
     if not got:
         L = F.get('lead') or {}
