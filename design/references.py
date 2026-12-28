@@ -47,7 +47,8 @@ def _db(path, method='GET', body=None, prefer=None):
     h = {'apikey': K, 'Authorization': 'Bearer ' + K, 'Content-Type': 'application/json'}
     if prefer: h['Prefer'] = prefer
     r = urllib.request.Request(U + '/rest/v1/' + path, method=method, headers=h, data=json.dumps(body).encode() if body is not None else None)
-    b = urllib.request.urlopen(r, timeout=40).read()
+    from reader.original import _open
+    b = _open(lambda: r, 40)
     return json.loads(b) if b else None
 
 
@@ -226,7 +227,11 @@ def plan(F):
             'adapt_why': {'colors': 'Buttons and highlights: ' + str(x.get('accent_why') or 'fitted to this business')[:120]} if x.get('accent') else {},
             'leave_out': [TR.LAYERS[l][0] for l, w in (said.get(str(x['id'])) or {}).items() if w == 'avoid' and l in TR.LAYERS]} for x in a['chosen'] if fit[str(x['id'])] >= MIN_FIT]
     # two sites from this studio must not look like siblings: every design that suits this business is on the list by now, so the best fit wins, and between near equals the one recent sites used least
-    got.sort(key=lambda x: used.get(x['id'], 0) * .75 - x['fit']); got = got[:3]
+    used = {}      # counted again at the last moment: other sites are being decided at the same time
+    for r in _db('radix_design_picks?select=lead_id,ref_ids&order=picked_at.desc&limit=12') or []:
+        if r['lead_id'] != me:
+            for x in r['ref_ids']: used[str(x)] = used.get(str(x), 0) + 1
+    got.sort(key=lambda x: used.get(x['id'], 0) * 1.1 - x['fit']); got = got[:3]
     if got and me: _db('radix_design_picks?on_conflict=lead_id', 'POST', {'lead_id': me, 'ref_ids': [x['id'] for x in got[:2]], 'picked_at': __import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat()}, 'resolution=merge-duplicates,return=minimal')
     if not got:
         L = F.get('lead') or {}

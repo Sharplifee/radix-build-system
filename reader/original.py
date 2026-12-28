@@ -31,10 +31,21 @@ BLOCKS = r'''()=>{
  return {title:document.title,url:location.href,blocks:out,h:document.documentElement.scrollHeight,links:[...document.querySelectorAll('a[href]')].map(a=>({t:T(a).slice(0,80),href:a.href,nav:!!a.closest('nav,header')})),video:[...document.querySelectorAll('video source[src],video[src]')].map(v=>v.src).slice(0,4),bg:cs(document.body).backgroundColor}}'''
 
 
+def _open(make, timeout, tries=5):
+    """Storage and web hiccups (busy, 5xx, cut connections) are waited out; a real "not there" is reported at once."""
+    for n in range(tries):
+        try: return urllib.request.urlopen(make(), timeout=timeout).read()
+        except urllib.error.HTTPError as ex:
+            if (ex.code < 500 and ex.code != 429) or n == tries - 1: raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if n == tries - 1: raise
+        time.sleep(3 + 6 * n)
+
+
 def _st(path, data=None, ct='image/jpeg'):
-    U, K = os.environ['SUPABASE_URL'].rstrip('/'), os.environ['SUPABASE_SERVICE_KEY']; h = {'apikey': K, 'Authorization': 'Bearer ' + K}
-    if data is None: return urllib.request.urlopen(urllib.request.Request(f'{U}/storage/v1/object/radix-reads/{urllib.parse.quote(path)}', headers=h), timeout=60).read()
-    urllib.request.urlopen(urllib.request.Request(f'{U}/storage/v1/object/radix-reads/{urllib.parse.quote(path)}', data=data, method='POST', headers={**h, 'Content-Type': ct, 'x-upsert': 'true'}), timeout=90).read()
+    U, K = os.environ['SUPABASE_URL'].rstrip('/'), os.environ['SUPABASE_SERVICE_KEY']; h = {'apikey': K, 'Authorization': 'Bearer ' + K}; u = f'{U}/storage/v1/object/radix-reads/{urllib.parse.quote(path)}'
+    if data is None: return _open(lambda: urllib.request.Request(u, headers=h), 60)
+    _open(lambda: urllib.request.Request(u, data=data, method='POST', headers={**h, 'Content-Type': ct, 'x-upsert': 'true'}), 90)
 
 
 def _g(u, tries=3):

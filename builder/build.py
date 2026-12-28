@@ -142,9 +142,9 @@ def ahash(data):
 
 def upload(path, data, ctype):
     U = os.environ['SUPABASE_URL'].rstrip('/'); K = os.environ['SUPABASE_SERVICE_KEY']
-    req = urllib.request.Request(f'{U}/storage/v1/object/radix-sites/{path}', data=data, method='POST',
-                                 headers={'apikey': K, 'Authorization': 'Bearer ' + K, 'Content-Type': ctype, 'x-upsert': 'true', 'cache-control': 'max-age=31536000'})
-    urllib.request.urlopen(req, timeout=60).read()
+    from reader.original import _open
+    _open(lambda: urllib.request.Request(f'{U}/storage/v1/object/radix-sites/{path}', data=data, method='POST',
+                                         headers={'apikey': K, 'Authorization': 'Bearer ' + K, 'Content-Type': ctype, 'x-upsert': 'true', 'cache-control': 'max-age=31536000'}), 60)
     return f'{U}/storage/v1/object/public/radix-sites/{path}'
 
 def gather_images(F, sid, do_upload, maxn=28):

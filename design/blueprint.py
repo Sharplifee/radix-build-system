@@ -31,7 +31,8 @@ def _st(path, method='GET', data=None, ct='application/json'):
     U, K = os.environ['SUPABASE_URL'].rstrip('/'), os.environ['SUPABASE_SERVICE_KEY']
     h = {'apikey': K, 'Authorization': 'Bearer ' + K, 'Content-Type': ct}
     if method == 'POST': h['x-upsert'] = 'true'
-    return urllib.request.urlopen(urllib.request.Request(U + '/storage/v1/object/radix-reads/' + path, method=method, headers=h, data=data), timeout=60).read()
+    from reader.original import _open
+    return _open(lambda: urllib.request.Request(U + '/storage/v1/object/radix-reads/' + path, method=method, headers=h, data=data), 60)
 
 
 def saved_pictures(ref):
