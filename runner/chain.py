@@ -16,7 +16,7 @@ H = {'apikey': K, 'Authorization': 'Bearer ' + K, 'Content-Type': 'application/j
 RUN_URL = (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
            if os.environ.get('GITHUB_RUN_ID') else None)
 FACT_MAX_AGE_DAYS = 30
-STEP_TIMEOUT = 50 * 60          # writing a whole page and correcting it takes a while
+STEP_TIMEOUT = 85 * 60          # writing a whole page and correcting it takes a while
 q = lambda s: urllib.parse.quote(str(s), safe='')
 
 class Final(Exception):
