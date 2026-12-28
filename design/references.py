@@ -186,7 +186,7 @@ def plan(F):
     def load(u): return Image.open(io.BytesIO(urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'radix-builder/1.0'}), timeout=40).read())).convert('RGB')
     from design import trace as TR
     said = {k: v for k, v in notes().items() if k in bps}; used = {}; me = str((F.get('lead') or {}).get('id') or '')
-    for r in _db('radix_design_picks?select=lead_id,ref_ids&order=picked_at.desc&limit=10') or []:
+    for r in _db('radix_design_picks?select=lead_id,ref_ids&order=picked_at.desc&limit=9') or []:
         if r['lead_id'] != me:
             for x in r['ref_ids']: used[str(x)] = used.get(str(x), 0) + 1
     biz, photos = _describe(F); order = refs[:]
@@ -216,8 +216,8 @@ def plan(F):
     got = [{'id': str(x['id']), 'fit': fit[str(x['id'])], 'why': (str(x.get('why') or '') + ' ' + str(x.get('carry') or '')).strip()[:900], 'accent': x.get('accent'), 'deep': x.get('deep'),
             'adapt_why': {'colors': 'Buttons and highlights: ' + str(x.get('accent_why') or 'fitted to this business')[:120]} if x.get('accent') else {},
             'leave_out': [TR.LAYERS[l][0] for l, w in (said.get(str(x['id'])) or {}).items() if w == 'avoid' and l in TR.LAYERS]} for x in a['chosen'] if fit[str(x['id'])] >= MIN_FIT]
-    # two sites from this studio must not look like siblings: a design other recent sites already follow has to suit this one clearly better to be used again
-    got.sort(key=lambda x: used.get(x['id'], 0) * 1.5 - x['fit']); got = got[:3]
+    # two sites from this studio must not look like siblings: every design that suits this business is on the list by now, so the one recent sites used least goes first
+    got.sort(key=lambda x: (used.get(x['id'], 0), -x['fit'])); got = got[:3]
     if got and me: _db('radix_design_picks?on_conflict=lead_id', 'POST', {'lead_id': me, 'ref_ids': [x['id'] for x in got[:2]], 'picked_at': __import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat()}, 'resolution=merge-duplicates,return=minimal')
     if not got:
         L = F.get('lead') or {}

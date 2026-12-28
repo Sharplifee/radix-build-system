@@ -152,6 +152,12 @@ def chain(J, times):
     F = {**ff, 'lead': {**L, **{k: v for k, v in (ff.get('lead') or {}).items() if v}}}; t = time.time()
     try: design = REFS.plan(F)
     except REFS.NoPicks as e: log(lead_id, 'references', False, {'error': str(e)}, job_id); raise Final(str(e)[0].upper() + str(e)[1:])
+    only = os.environ.get('RX_ONLY')
+    if only in ('a', 'b'):      # redoing one version: the other one keeps its page, so this one has to follow another design
+        o = api(f"/rest/v1/radix_design_traces?select=ref_ids&lead_id=eq.{q(lead_id)}&version=eq.{'b' if only == 'a' else 'a'}") or []; o = str(o[0]['ref_ids'][0]) if o else ''
+        rest = [x for x in design if x['id'] != o]; pick, spare = rest[0], (rest[1:] or rest)[0]; design = [pick, pick, spare]
+        try: api('/rest/v1/radix_design_picks?lead_id=eq.' + q(lead_id), 'PATCH', {'ref_ids': [o, pick['id']] if o else [pick['id']]}, 'return=minimal')
+        except Exception as e: log(lead_id, 'references', False, {'error': str(e)[:160]}, job_id)
     times['design'] = round(time.time() - t, 1)
     log(lead_id, 'references', True, {'chosen': design}, job_id)
 
