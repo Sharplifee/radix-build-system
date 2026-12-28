@@ -452,7 +452,7 @@ def passes(a):
     return not [x for x in a['fix'] if x.get('level') == 'blocker'] and a.get('better_than_now') is not False and a['brand'] >= 6 and a['craft'] >= 5.5
 
 
-def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machine, other='', draft=None, told=None, rounds=4, say=print):
+def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machine, hard, other='', draft=None, told=None, rounds=4, say=print):
     """-> (page html, parts, info)"""
     info = {'models': [], 'rounds': []}; facts = fact_list(M, brand); pics_all = picture_sheets(M['imgs']); B = brand.get('read') or {}
     brand_txt = json.dumps(B, ensure_ascii=False)[:5200]; refpics = bp['frames'][:8]; sheet = [brand['sheet']] if brand.get('sheet') else []; now = (orig.get('shots') or [])[:3]
@@ -496,6 +496,15 @@ def write(M, brand, orig, bp, bporder, biz, why, name, layers, make_page, machin
         if bad: q2 = mend(q, bad, M, facts); b2 = problems(q2, M, brand, left) if q2 else bad; q, bad = (q2, b2) if q2 and len(b2) <= len(bad) else (q, bad)
         if bad and not all('no place yet' in b for b in bad): say(f'  corrections left faults and were dropped: {[b[:160] for b in bad[:3]]}'); continue
         say(f'  {len(r["edits"]) - missed} corrections made, {missed} did not fit, by {i["model"]} in {i["seconds"]}s'); p = q
+    # what can be measured is repaired on its own, so one stray rule never sinks a good site
+    machine(best[2])
+    for n in range(3):
+        if not hard: break
+        say(f'  repair {n + 1}: {[h[:140] for h in hard[:4]]}'); was = list(hard); q = mend(best[1], was[:14], M, facts)
+        if not q or problems(q, M, brand, left): continue
+        h2 = make_page(q); machine(h2)
+        if len(hard) <= len(was): best = (best[0], q, h2, list(hard), best[4])
+        else: machine(best[2])
     info['left'] = best[3]; info['verdict'] = {k: best[4][k] for k in ('brand', 'reference', 'craft', 'content', 'show_owner')} | {'passes': passes(best[4])}
     return best[2], best[1], {**info, 'direction': direction, 'left_out': sorted(left)}
 

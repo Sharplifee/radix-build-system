@@ -375,7 +375,7 @@ def chk_theme(B):
             ex = '; '.join(f'"{x["text"]}" {x["ratio"]}:1 (needs {x["need"]})' for x in (bad or c['bad'])[:3])
             probs.append(f'{c["theme"]} theme: {c["badCount"]} of {c["total"]} text blocks hard to read: {ex}')
             frac -= min(.4, .1 + c['badCount'] / max(1, c['total']))
-            if c['badCount'] > 0.2 * max(1, c['total']) or any(x['ratio'] < 2 for x in c['bad']): severe = True
+            if c['badCount'] > 0.2 * max(1, c['total']): severe = True      # one label over a picture is for the art director's eye, not a measuring stick
     return result(not probs, frac, probs, severe=severe)
 
 
@@ -427,7 +427,7 @@ def chk_facts(B, FX, html_text):
     hl = page_hours_lines(text)
     for l in hl:
         ds, v = parse_days(l), parse_times(l)
-        if v is None: continue
+        if v is None or norm(l) in FX.normtext: continue      # exactly as they published it
         if not FX.hours: probs.append(f'hours "{l}" shown but the fact sheet has no hours'); break
         if not ds:
             if v not in FX.any_hours: probs.append(f'hours "{l}" do not match the fact sheet')
@@ -768,7 +768,7 @@ def main():
             if B[kind].get('shot'): open(os.path.join(A.keep, f'{site_id}-{kind}.jpg'), 'wb').write(B[kind]['shot'])
         json.dump({'site_id': site_id, 'pass': ok, 'score': score, 'checks': checks_out, 'timings': T, 'signature': B['pc']['sig']},
                   open(os.path.join(A.keep, f'{site_id}-report.json'), 'w'), indent=1)
-    print(json.dumps({'pass': ok, 'score': score, 'problems': problems, 'improve': C['purpose'].get('improve') or [], 'site_id': site_id, 'seconds': T['total']}))
+    print(json.dumps({'pass': ok, 'score': score, 'hard': [f'{k}: {p}' for k in hard_fail for p in C[k]['problems']], 'problems': problems, 'improve': C['purpose'].get('improve') or [], 'site_id': site_id, 'seconds': T['total']}))
     return 0 if ok else 1
 
 

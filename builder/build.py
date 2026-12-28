@@ -384,17 +384,17 @@ def design_page(a, F, sid, ref, x, detail, draft, told, orig, brand):
     title = name + (f" | {brief.get('label')} in {extra['city']}" if extra['city'] and brief.get('label') else '')
     head = (f'<title>{e(title)}</title><meta name="description" content="{e(F.get("description") or "")}"><meta name="robots" content="noindex"><meta property="og:title" content="{e(name)}">'
             + f'<meta name="rx-style" content="ref-{e(ref["id"])}"><meta name="rx-ref" content="{e(ref["id"])}">' + (f'<link rel="icon" href="{e(F["icon"])}">' if str(F.get('icon')).startswith('https') else ''))
-    make = lambda p: author.page(p, M, url, head, THEME_JS, SWITCH_JS, tracker, sid, origins); C = FX.corpus(F)
+    make = lambda p: author.page(p, M, url, head, THEME_JS, SWITCH_JS, tracker, sid, origins); C = FX.corpus(F); hard = []
     def machine(html_text):
         f = a.out + '.look.html'; open(f, 'w', encoding='utf-8').write(html_text); out = final_check(html_text, F, sid, C)
         try:
             r = subprocess.run([sys.executable, os.path.join(ROOT, 'checker', 'check.py'), '--lead', a.lead, '--version', a.version, '--file', f, '--no-vision', '--no-save', '--site-id', sid], capture_output=True, text=True, timeout=400, cwd=ROOT)
-            out += [p for p in json.loads(r.stdout.strip().splitlines()[-1])['problems'] if not re.match(r'a_b_differ|purpose|look|score |note:', p)]
+            d = json.loads(r.stdout.strip().splitlines()[-1]); hard[:] = out + [p for p in d.get('hard') or [] if not re.match(r'a_b_differ|purpose|look', p)]; out += [p for p in d['problems'] if not re.match(r'a_b_differ|purpose|look|score |note:', p)]
         except Exception as ex: out.append('the inspector could not run: ' + str(ex)[:100])
         return list(dict.fromkeys(out))
     bp = BP.get(ref); sib = REFS.siblings(ref['id'], a.lead); other = 'The other version of this site follows the same reference: find a different idea, opening and order.' if x.get('again') else ''
     if sib: other += '\nOther businesses already have sites that follow this same reference. Yours must not look like their twin. What theirs do:\n- ' + '\n- '.join(sib)
-    page, parts, info = author.write(M, brand, orig, bp, '; '.join(bp['names']), name + '\n' + for_prompt(brief), x.get('why') or '', name, {k: v[0] for k, v in TR.LAYERS.items()}, make, machine, other, draft, told, 2 if draft else 3 if len(orig.get('pages') or []) > 6 else 2, say=lambda s: print(s, flush=True))
+    page, parts, info = author.write(M, brand, orig, bp, '; '.join(bp['names']), name + '\n' + for_prompt(brief), x.get('why') or '', name, {k: v[0] for k, v in TR.LAYERS.items()}, make, machine, hard, other, draft, told, 2 if draft else 3 if len(orig.get('pages') or []) > 6 else 2, say=lambda s: print(s, flush=True))
     detail['design'] = {k: v for k, v in info.items() if k != 'direction'}
     json.dump({'ref': ref['id'], 'parts': parts, 'direction': info['direction'], 'left': info['left_out']}, open(a.out + '.draft', 'w'))
     if not a.no_log:      # kept, so a later try goes on from here instead of starting over

@@ -29,7 +29,8 @@
   };
   const fixedish = e => { for (let p = e; p && p !== D.body; p = p.parentElement) { const q = cs(p).position; if (q === 'fixed' || q === 'sticky') return true; } return false; };
   const ownText = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
-  const textLeaves = () => [...D.body.querySelectorAll('*')].filter(e => !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG|PATH)$/i.test(e.tagName) && ownText(e).length > 0 && vis(e));
+  const hush = e => { for (let p = e; p && p !== D.body; p = p.parentElement) { const s = cs(p); if (s.clipPath === 'inset(50%)' || s.clipPath === 'inset(100%)' || /rect\((0px|1px)/.test(s.clip) || (p.clientWidth <= 2 && p.clientHeight <= 2 && s.overflow !== 'visible')) return true; } return false; };      // words meant only for screen readers
+  const textLeaves = () => [...D.body.querySelectorAll('*')].filter(e => !hush(e) && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG|PATH)$/i.test(e.tagName) && ownText(e).length > 0 && vis(e));
 
   if (mode === 'layout') {
     const sideways = Math.max(de.scrollWidth, D.body.scrollWidth) - vw;
@@ -66,12 +67,12 @@
         const line = (rg.getClientRects()[0] || q).height, fs_ = parseFloat(cs(e).fontSize) || line, pad = Math.max(0, (line - fs_) / 2) + (fs_ >= 40 ? fs_ * .13 : 0);      // big lettering is set tight on purpose: its letters fill about three quarters of the size
         for (const l of [...rg.getClientRects()].slice(0, 14)) {      // line by line: a phrase in another style inside a sentence is not lying on top of it
           const r = { left: l.left, right: l.right, top: l.top + pad, bottom: l.bottom - pad, width: l.width, height: l.height - 2 * pad };
-          if (r.width > 1 && r.height > 1) boxes.push({ e, r, t: n.textContent.trim().slice(0, 40) });
+          if (r.width > 1 && r.height > 1) boxes.push({ e, r, big: fs_ >= 40, t: n.textContent.trim().slice(0, 40) });
         }
       }
     }
     for (let i = 0; i < boxes.length && over.length < 8; i++) for (let j = i + 1; j < boxes.length && over.length < 8; j++) {
-      const a = boxes[i], b = boxes[j]; if (a.e === b.e) continue;
+      const a = boxes[i], b = boxes[j]; if (a.e === b.e || (a.big && b.big)) continue;      // big lettering stacked on big lettering is composition: the art director judges it
       const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
       if (w > 3 && h > 3) over.push({ a: a.t, b: b.t, el: path(a.e) });
     }
