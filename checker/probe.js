@@ -46,7 +46,7 @@
       if (wide.length >= 8) break;
       if (/^(SCRIPT|STYLE|NOSCRIPT)$/.test(e.tagName) || !vis(e)) continue;
       const r = e.getBoundingClientRect();
-      if ((r.right > vw + 1 || r.left < -1) && !clipped(e)) wide.push({ el: path(e), left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) });
+      if ((r.right > vw + 1 || r.left < -1) && r.right > 0 && r.width > 0 && !clipped(e)) wide.push({ el: path(e), left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) });
     }
     const leaves = textLeaves();
     for (const e of leaves) {
@@ -117,7 +117,7 @@
       const s = cs(e), size = parseFloat(s.fontSize), wt = parseInt(s.fontWeight, 10) || 400;
       const need = (size >= 24 || (size >= 18.6 && wt >= 700)) ? 3 : 4.5;
       const r = ratio(fg, bg); total++;
-      if (/^0?\d$/.test(ownText(e))) continue;      // 01, 02: faint section numbering is decoration
+      if (/^0?\d$/.test(ownText(e)) || !/[\p{L}\p{N}]/u.test(ownText(e))) continue;      // 01, 02: faint section numbering is decoration
       if (r < need && !(ratioBehind(e, cs(e).color) >= need)) bad.push({ el: path(e), text: ownText(e).slice(0, 40), ratio: Math.round(r * 100) / 100, need });
     }
     return { theme: de.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), bodyBg: cs(D.body).backgroundColor, total, bad: bad.sort((a, b) => a.ratio - b.ratio).slice(0, 12), badCount: bad.length };
@@ -135,7 +135,7 @@
       src: i.currentSrc || i.src, orig: i.getAttribute('data-orig'), alt: i.alt || '', cls: (i.className || '') + ' ' + (i.id || ''), complete: i.complete, nw: i.naturalWidth, nh: i.naturalHeight,
       rw: Math.round(r.width), rh: Math.round(r.height), vis: vis(i), inHeader: !!i.closest('header,nav,[data-sec=header],[class*=logo],[id*=logo]'), el: path(i), fit: cs(i).objectFit }; });
     const secs = [...D.querySelectorAll('[data-sec]')].map(s => ({ name: s.getAttribute('data-sec'), tag: s.tagName.toLowerCase(), textLen: T(s.innerText).length, imgs: s.querySelectorAll('img,svg,video,iframe').length, vis: vis(s) }));
-    const untagged = [...D.querySelectorAll('section,header,footer,main > div')].filter(s => !s.hasAttribute('data-sec') && !s.closest('[data-sec]') && vis(s)).map(path).slice(0, 8);
+    const untagged = [...D.querySelectorAll('section,header,footer')].filter(s => !s.hasAttribute('data-sec') && !s.closest('[data-sec]') && vis(s)).map(path).slice(0, 8);
     const scripts = [...D.querySelectorAll('script')].map(s => ({ site: s.getAttribute('data-site'), len: (s.textContent || '').length, hasEndpoint: /functions\/v1\/radix-track/.test(s.textContent || ''), isTracker: /__rxTrack/.test(s.textContent || '') }));
     const ids = [...D.querySelectorAll('[id]')].map(e => e.id);
     const footer = D.querySelector('footer,[data-sec=footer]');

@@ -5,7 +5,7 @@
  3. write():    a designer builds exactly that, from scratch. Words, pictures and links go in by token, so nothing can be reworded or invented.
  4. critique(): someone who has not seen the code looks at the result like a hard-to-please art director; the designer fixes it; again until it is truly good.
 No layout, button, section or phrase is prescribed here. What a page needs is decided for that business."""
-import concurrent.futures, html as H, io, json, os, re, sys, tempfile, urllib.parse, urllib.request
+import concurrent.futures, html as H, io, json, os, re, sys, tempfile, urllib.error, urllib.parse, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
 from rolodex import ai
@@ -16,6 +16,16 @@ JUNK = re.compile(r'(?i)^(skip to (main )?content|menu|close|open|search|toggle 
 
 
 # ---------- 1. everything they have ----------
+def dead_links(urls):
+    """Links on their current site that lead nowhere any more are not carried over."""
+    def one(u):
+        try: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36'}), timeout=12).close()
+        except urllib.error.HTTPError as ex: return u if ex.code in (404, 410) else None
+        except urllib.error.URLError as ex: return u if 'Name or service' in str(ex) or 'nodename' in str(ex) else None
+        except Exception: return None
+    with concurrent.futures.ThreadPoolExecutor(12) as ex: return {x for x in ex.map(one, list(urls)[:90]) if x}
+
+
 def material(F, orig, brand, extra):
     """-> {'text': the numbered outline a designer reads, 't': {token: value}, 'links': .., 'imgs': [...], 'need': [tokens that carry real content], 'order': {n: (kind, text)}}"""
     from reader.original import outline
@@ -32,14 +42,14 @@ def material(F, orig, brand, extra):
         k = stored or re.sub(r'[?#].*$', '', src)
         if k not in pic and len(imgs) < 96: imgs.append({'id': len(imgs) + 1, 'src': src, 'stored': stored, 'alt': alt or '', 'where': where}); pic[k] = len(imgs)
         return pic.get(k)
-    links = {}
+    links = {}; host = urllib.parse.urlparse(orig.get('start') or '').netloc.replace('www.', '')
+    gone = dead_links({b['href'] for p in orig.get('pages') or [] for b in p['blocks'] if str(b.get('href')).startswith('http') and not (host and host in urllib.parse.urlparse(b['href']).netloc)})
     def link(label, href):
         href = (href or '').strip()
-        if not href.startswith('http') or len(links) >= 70: return ''
+        if not href.startswith('http') or len(links) >= 70 or href in gone: return ''
         for k, (l, u) in links.items():
             if u == href: return k
         k = f'link{len(links) + 1}'; links[k] = (label, href); return k
-    host = urllib.parse.urlparse(orig.get('start') or '').netloc.replace('www.', '')
     for p, bl in outline(orig):
         path = re.sub(r'https?://[^/]+', '', p['url']) or '/'; rows = []; article = len(bl) > 60 and re.search(r'-\w+-\w+-\w+-', path)
         for b in bl:
