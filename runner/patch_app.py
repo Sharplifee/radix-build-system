@@ -27,7 +27,18 @@ with sync_playwright() as pw:
     print('backup of live saved',store(f'{SRC}-live.backup-{stamp}utc.html',live.encode()))
     ids=[]
     for name in TARGETS:
-        d=vercel(f'/v13/deployments?{T}&skipAutoDetectionConfirmation=1','POST',{'name':name,'target':'production','projectSettings':{'framework':None},'files':[{'file':'index.html','data':base64.b64encode(out.encode()).decode(),'encoding':'base64'}]})
+        files=[{'file':'index.html','data':base64.b64encode(out.encode()).decode(),'encoding':'base64'}]
+        # The desk reads this stored list on open, so a slow function call cannot block the first lead paint.
+        try:
+            lead_req=urllib.request.Request(U.rstrip('/')+'/functions/v1/radix-app',data=json.dumps({'action':'leads'}).encode(),headers={'content-type':'application/json'})
+            lead_body=urllib.request.urlopen(lead_req,timeout=60).read()
+            lead_json=json.loads(lead_body)
+            if isinstance(lead_json.get('leads'),list) and lead_json['leads']:
+                files.append({'file':'leads.json','data':base64.b64encode(lead_body).decode(),'encoding':'base64'})
+                print('stored lead list attached',len(lead_json['leads']))
+        except Exception as e:
+            print('stored lead list not attached',e)
+        d=vercel(f'/v13/deployments?{T}&skipAutoDetectionConfirmation=1','POST',{'name':name,'target':'production','projectSettings':{'framework':None},'files':files})
         if d.get('_err'):sys.exit(f'deploy {name} failed: {d}')
         ids.append((name,d['id']))
     for name,did in ids:

@@ -43,7 +43,7 @@ async function push(dev: any, payload: unknown) {
 }
 
 async function badgeFor(dev: any) {
-  const { count } = await db.from("radix_alerts").select("id", { count: "exact", head: true }).gt("at", dev.last_open);
+  const { count } = await db.from("radix_alerts").select("id", { count: "exact", head: true }).gt("at", dev.last_open).eq("historical", false);
   return count || 0;
 }
 
@@ -73,6 +73,7 @@ Deno.serve(async (req) => {
       if (a.action === "send") {
         const { data } = await db.from("radix_alerts").select("*").eq("id", a.alert_id).single();
         if (!data) return J({ error: "no such alert" }, 404);
+        if (data.historical) return J({ ok: true, skipped: "historical", sent: 0 });
         alert = data;
       }
       const { data: devs } = await db.from("radix_push_devices").select("*").eq("active", true);

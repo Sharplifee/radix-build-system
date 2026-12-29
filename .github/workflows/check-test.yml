@@ -1,6 +1,7 @@
 name: Checker proof run
 # Job 6 (Checker). Builds a and b for the given leads, checks both, then breaks the first good page on purpose 20 ways.
 # The runner (job 2) calls checker/check.py itself; this workflow is only for proving and re-testing the checker.
+# While builds are paused, run_real.py exits before it builds a page.
 on:
   workflow_dispatch:
     inputs:

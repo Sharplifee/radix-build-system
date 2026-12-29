@@ -244,6 +244,9 @@ def chain(J, times):
             r = api('/rest/v1/radix_pipeline?lead_id=eq.' + q(lead_id), 'PATCH', pipe, 'return=representation')
             log(lead_id, 'pipeline', True, {'updated_rows': len(r or []), **({'note': 'lead has no pipeline row; links are on the job row'} if not r else {})}, job_id)
         except Exception as e: log(lead_id, 'pipeline', False, {'error': str(e)[:300]}, job_id)
+        try:
+            mark_desk_ready(lead_id, published, job_id)
+        except Exception as e: log(lead_id, 'desk_ready', False, {'error': str(e)[:300]}, job_id)
     err = None
     if problems_by_v:
         err = '; '.join(f'version {v} failed: ' + ' | '.join(map(str, p))[:220] for v, p in problems_by_v.items())
@@ -257,6 +260,24 @@ def queue_lead(lead_id):
     if open_: return open_[0]['id']
     try: return api('/rest/v1/radix_build_jobs', 'POST', {'lead_id': lead_id}, 'return=representation')[0]['id']
     except RuntimeError: return api(f'/rest/v1/radix_build_jobs?select=id&lead_id=eq.{q(lead_id)}&status=in.(queued,reading,building,checking)')[0]['id']
+
+def mark_desk_ready(lead_id, published, job_id):
+    """A finished build moves the desk record to Ready. Older radix_pipeline rows stay as they are."""
+    rows = api('/rest/v1/radix_app_state?select=lead_id,place,day,deal,at&lead_id=eq.' + q(lead_id)) or []
+    if not rows or rows[0].get('place') not in ('queued', 'inbuild'):
+        log(lead_id, 'desk_ready', True, {'skipped': 'not in build', 'place': rows[0].get('place') if rows else None}, job_id)
+        return
+    row = rows[0]
+    deal = dict(row.get('deal') or {})
+    deal['stage'] = 'build'
+    deal['step'] = 'ready'
+    deal['builtAt'] = int(time.time() * 1000)
+    for key, style in (('a', 'slate'), ('b', 'warm')):
+        got = published.get(key)
+        if got: deal['v' + key.upper()] = {'style': style, 'url': got['url'], 'site': got['site_id'], 'real': True}
+    at = max(int(row.get('at') or 0) + 1, int(time.time() * 1000))
+    taken = api('/rest/v1/rpc/radix_app_put', 'POST', {'rows': [{'lead_id': lead_id, 'place': 'ready', 'day': row.get('day'), 'deal': deal, 'at': at, 'device': 'runner'}]})
+    log(lead_id, 'desk_ready', True, {'taken': len(taken or []), 'place': 'ready'}, job_id)
 
 def builds_paused():
     rows = api('/rest/v1/radix_settings?select=value&key=eq.builds_paused') or []

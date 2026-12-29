@@ -16,6 +16,9 @@ os.makedirs(out, exist_ok=True)
 builder = os.path.join(ROOT, 'builder', 'build.py')
 standin = not os.path.exists(builder)
 S = Supa(); rows = []
+paused = (S.get('/rest/v1/radix_settings?select=value&key=eq.builds_paused') or [{}])[0].get('value')
+if not (paused is False or (isinstance(paused, dict) and paused.get('paused') is False)):
+    sys.exit('builds paused; checker proof run builds nothing')
 for lead_id in args:
     L = (S.get('/rest/v1/lead_engine_leads?select=id,name&id=eq.' + urllib.parse.quote(lead_id, safe='')) or [None])[0]
     if not L: print(lead_id, 'not found'); continue
