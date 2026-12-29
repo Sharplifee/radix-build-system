@@ -22,9 +22,15 @@ h1,.dn,.nn,.huge,.gct,.rx-hero-n{font-family:Outfit,Inter,sans-serif;font-weight
 .card{background:var(--s1);border:1px solid var(--line);border-radius:16px;box-shadow:none}
 .btn{border-radius:999px}
 .btn.lg,.sendb{border-radius:999px}
-.mf-goal .ok{color:var(--acc2)}
-.rxchip.ok i{background:var(--acc)}
-.rxchip.off i{background:var(--acc2)}
+.mf-goal .ok{color:var(--acc2)!important}
+.rxchip.ok i{background:var(--acc)!important}
+.rxchip.off i{background:var(--acc2)!important}
+.rx-leadbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--s2);color:var(--muted);font-size:13px}
+.rx-leadbar.bad{border-color:rgba(255,107,94,.4);color:var(--ink)}
+.rx-leadbar button{border-radius:999px;border:1px solid var(--acc);background:var(--acc);color:#fff;padding:6px 12px}
+.rx-note{margin:0 0 14px;color:var(--muted);font-size:13px}
+.pg-settings .head h1,.pg-redesigns .head h1,.pg-goals .head h1,.pg-build .head h1,.pg-customers .head h1,.pg-deal .head h1{font-family:Outfit,Inter,sans-serif;font-weight:500}
+.setgrid,.rdboard,.board{gap:12px}
 .rx-more>.head{display:none}
 .rx-filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
 .rx-filters button{border-radius:999px;border:1px solid var(--line);background:var(--s2);color:var(--muted);padding:6px 12px;font-size:12px}

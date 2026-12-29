@@ -1,5 +1,6 @@
 name: Build summary
 # Runner (job 2). Nightly row in radix_build_log (step daily_summary): requested, published, failed, average time.
+# This writes a summary only. It does not queue or start a build, including while builds are paused.
 on:
   schedule: [{ cron: '17 7 * * *' }]   # 12:17 AM Mountain (MST)
   workflow_dispatch:

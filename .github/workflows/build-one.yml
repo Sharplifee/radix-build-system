@@ -1,5 +1,6 @@
 name: Build one lead
 # Runner (job 2). Queue one lead (if it has no open job) and run it end to end now.
+# While builds are paused, chain.py --lead exits without queueing or building.
 on:
   workflow_dispatch:
     inputs:

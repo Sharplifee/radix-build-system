@@ -33,10 +33,16 @@ function limited(key: string, max: number) {
 }
 
 async function db(path: string, init: RequestInit = {}) {
-  const r = await fetch(`${SB}/rest/v1/${path}`, { ...init, headers: { ...H, ...(init.headers || {}) } });
-  const t = await r.text();
-  let body: unknown = null; try { body = t ? JSON.parse(t) : null; } catch { body = t; }
-  return { ok: r.ok, status: r.status, body: body as any };
+  let last = { ok: false, status: 0, body: null as any };
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch(`${SB}/rest/v1/${path}`, { ...init, headers: { ...H, ...(init.headers || {}) } });
+    const t = await r.text();
+    let body: unknown = null; try { body = t ? JSON.parse(t) : null; } catch { body = t; }
+    last = { ok: r.ok, status: r.status, body: body as any };
+    if (r.ok || (r.status < 500 && r.status !== 429)) return last;
+    await new Promise((ok) => setTimeout(ok, 300 * (i + 1)));
+  }
+  return last;
 }
 const inList = (ids: string[]) => `in.(${ids.map((i) => `"${i}"`).join(",")})`;
 
@@ -128,6 +134,7 @@ const HARD = /Website broken|Site disabled|Parked|Not built for phones|Old site 
 // Graded as current-looking, or clearly a chain / big company / government: never a lead (Dec 21 2026).
 const isModern = (r: any) => r.site_kind === "ok" && (r.vision?.v === "skip" || r.vision?.size === "large");
 const LEADS_CACHE_PATH = "lead-engine/radix-app/leads-cache.json";
+const LEADS_FRESH_MS = 6 * 60 * 60_000;
 let LEADS_BUILD: Promise<{ at: number; rows: any[]; drop: string[] }> | null = null;
 
 async function readStoredLeads() {
@@ -164,20 +171,24 @@ async function buildLeads() {
   await writeStoredLeads(cache);
   return cache;
 }
+function scheduleLeadRefresh() {
+  if (LEADS_BUILD) return;
+  LEADS_BUILD = buildLeads().catch((e) => {
+    console.error("lead refresh failed", String(e).slice(0, 200));
+    throw e;
+  }).finally(() => { LEADS_BUILD = null; });
+  // The desk must not wait on a rebuild. Keep the isolate alive long enough to finish when the runtime allows it.
+  try { (globalThis as any).EdgeRuntime?.waitUntil?.(LEADS_BUILD); } catch { /* the next read still serves the stored list */ }
+}
 async function allLeads() {
-  if (LEADS_CACHE && Date.now() - LEADS_CACHE.at < 10 * 60_000) return LEADS_CACHE;
+  if (LEADS_CACHE) return LEADS_CACHE;
   const stored = await readStoredLeads();
-  if (stored && Date.now() - stored.at < 6 * 60 * 60_000) {
+  if (stored) {
     LEADS_CACHE = stored;
     return stored;
   }
-  if (!LEADS_BUILD) LEADS_BUILD = buildLeads().finally(() => { LEADS_BUILD = null; });
-  try {
-    return await LEADS_BUILD;
-  } catch (e) {
-    if (stored) { LEADS_CACHE = stored; return stored; }
-    throw e;
-  }
+  // The desk never rebuilds the list. The refresh job writes the stored file.
+  return { at: 0, rows: [], drop: [], refreshing: true } as { at: number; rows: any[]; drop: string[]; refreshing?: boolean };
 }
 async function buildsPaused() {
   const r = await db("radix_settings?select=value&key=eq.builds_paused");
@@ -321,9 +332,22 @@ Deno.serve(async (req) => {
         return J({ ok: true, job });
       }
       case "leads": {
-        const { rows, drop } = await allLeads();
-        await event("app.leads", null, { device, sent: rows.length, ms: Date.now() - t0 });
-        return await gz(req, { ok: true, leads: rows, drop, server_now: new Date().toISOString() });
+        const cache = await allLeads();
+        const since = Number(a.since) || 0;
+        let rows = cache.rows;
+        if (since > 0) rows = rows.filter((r: any) => !r.upd || Date.parse(r.upd) > since);
+        const paged = a.limit != null || a.offset != null;
+        const offset = Math.max(0, Number(a.offset) || 0);
+        const limit = paged ? Math.min(500, Math.max(1, Number(a.limit) || 400)) : rows.length;
+        const page = paged ? rows.slice(offset, offset + limit) : rows;
+        const stale = !cache.at || Date.now() - cache.at > LEADS_FRESH_MS;
+        // Do not hold the desk on the event log. A slow insert was delaying the stored list.
+        event("app.leads", null, { device, sent: page.length, total: rows.length, offset, ms: Date.now() - t0, stale, cache_at: cache.at || 0 }).catch(() => {});
+        return await gz(req, {
+          ok: true, leads: page, drop: offset === 0 ? cache.drop : [], total: rows.length, offset, limit,
+          more: paged && offset + page.length < rows.length, cache_at: cache.at || 0, stale,
+          refreshing: !!(cache as any).refreshing || !!LEADS_BUILD, server_now: new Date().toISOString(),
+        });
       }
       case "builds": {
         let jobs: any[] = [];
@@ -451,11 +475,11 @@ Deno.serve(async (req) => {
         const cur = await db("radix_settings?select=value&key=eq.app_standard");
         if (!cur.ok) return J({ error: "settings could not be read" }, 502);
         const now = cur.body[0]?.value || null;
-        if (!a.put) return J({ ok: true, value: now ? now.value : null, at: now ? now.at : 0 });
+        if (!a.put) return J({ ok: true, value: now ? now.value : null, at: now ? now.at : 0, changeable: true });
         const v = cleanSettings(a.put), at = Math.min(Number(a.at) || 0, Date.now());
         if (!v || !at) return J({ error: "bad settings" }, 400);
         if (now && now.at >= at) return J({ ok: true, taken: false, value: now.value, at: now.at });
-        const r = await db("radix_settings?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "app_standard", value: { value: v, at, device }, updated_at: new Date().toISOString() }) });
+        const r = await db("radix_settings?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "app_standard", value: { value: v, at, device, changeable: true, note: "Existing desk values. Changeable from Settings." }, updated_at: new Date().toISOString() }) });
         await event("app.settings", null, { device, at, ok: r.ok, value: v, was: now ? now.value : null });
         return r.ok ? J({ ok: true, taken: true, value: v, at }) : J({ error: "settings were not saved" }, 502);
       }
