@@ -8,6 +8,7 @@
 //   lead_media  { lead_id }                     short-lived links to saved screenshots, plus the record's social links
 //   visits      { site? | lead_id? | now:true | alerts:true } passes through to job 7's radix-insights (calm "not connected" if absent)
 //   leads       {}                           the live list of target businesses (gzip)
+//   settings    {} | { put:{std,goal,plan}, at }   the shared standard, goal and revenue targets; newest change wins
 //   log         { events:[{kind,lead_id?,detail?,at?}] }  the app's own event log, into radix_events
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
@@ -144,6 +145,29 @@ async function gz(req: Request, obj: unknown) {
   if (!(req.headers.get("accept-encoding") || "").includes("gzip")) return new Response(body, { headers: { ...CORS, "Content-Type": "application/json" } });
   const stream = new Blob([body]).stream().pipeThrough(new CompressionStream("gzip"));
   return new Response(stream, { headers: { ...CORS, "Content-Type": "application/json", "Content-Encoding": "gzip" } });
+}
+
+const LIM: Record<string, [number, number]> = { sites: [1, 10000], contact: [1, 100], close: [1, 100], price: [300, 10000], cost: [0, 10000], days: [1, 7], comm: [0, 100], ref: [0, 10000] };
+function cleanSettings(p: any) {
+  if (!p || typeof p !== "object" || JSON.stringify(p).length > 6000 || !p.std || !p.goal) return null;
+  const std: Record<string, number> = {};
+  for (const [k, [lo, hi]] of Object.entries(LIM)) {
+    if (p.std[k] === undefined) { if (k === "comm" || k === "ref") continue; return null; }
+    const n = Number(p.std[k]); if (!Number.isFinite(n) || n < lo || n > hi) return null; std[k] = n;
+  }
+  const amt = Number(p.goal.amt); if (!(amt > 0 && amt <= 1e9) || !["revenue", "profit"].includes(p.goal.type) || !DAY.test(String(p.goal.date))) return null;
+  const goal = { amt, type: p.goal.type, date: String(p.goal.date) };
+  let plan: any = null;
+  if (p.plan) {
+    const q = p.plan, num = (x: any) => (x == null ? null : Number.isFinite(Number(x)) ? Number(x) : null);
+    if (!Array.isArray(q.amts) || q.amts.length > 5) return null;
+    plan = { amts: q.amts.map((x: any) => Math.min(1e9, Math.max(0, Number(x) || 0))), by: null, months: Math.min(36, Math.max(1, Number(q.months) || 4)),
+      bys: (Array.isArray(q.bys) ? q.bys : []).slice(0, 5).map((x: any) => (DAY.test(String(x)) ? String(x) : null)), syn: num(q.syn), sig: typeof q.sig === "string" ? q.sig.slice(0, 500) : null };
+    while (plan.bys.length < plan.amts.length) plan.bys.push(null);
+    if (Array.isArray(q.off)) plan.off = q.off.slice(0, 5).map(Boolean);
+    if (num(q.base) != null) plan.base = num(q.base);
+  }
+  return { std, goal, plan };
 }
 
 async function insightsCall(body: unknown) {
@@ -370,6 +394,19 @@ Deno.serve(async (req) => {
         if (typeof a.lead_id === "string" && ID.test(a.lead_id)) q.lead_id = a.lead_id;
         if (!Object.keys(q).length) return J({ error: "say site, lead_id, now or alerts" }, 400);
         return J({ ok: true, ...(await insightsCall(q)) });
+      }
+      // The standard, goal and revenue targets, the same on every device (Connor, Dec 29 2026). Kept in radix_settings row app_standard.
+      case "settings": {
+        const cur = await db("radix_settings?select=value&key=eq.app_standard");
+        if (!cur.ok) return J({ error: "settings could not be read" }, 502);
+        const now = cur.body[0]?.value || null;
+        if (!a.put) return J({ ok: true, value: now ? now.value : null, at: now ? now.at : 0 });
+        const v = cleanSettings(a.put), at = Math.min(Number(a.at) || 0, Date.now());
+        if (!v || !at) return J({ error: "bad settings" }, 400);
+        if (now && now.at >= at) return J({ ok: true, taken: false, value: now.value, at: now.at });
+        const r = await db("radix_settings?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "app_standard", value: { value: v, at, device }, updated_at: new Date().toISOString() }) });
+        await event("app.settings", null, { device, at, ok: r.ok, value: v, was: now ? now.value : null });
+        return r.ok ? J({ ok: true, taken: true, value: v, at }) : J({ error: "settings were not saved" }, 502);
       }
       case "log": {
         const ev = (Array.isArray(a.events) ? a.events : []).slice(0, MAX_LOG).map((e: any) => ({
