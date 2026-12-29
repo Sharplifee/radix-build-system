@@ -10,7 +10,7 @@ on:
         default: radix-mockup
       targets:
         description: Projects to publish to, space separated
-        default: radix-mockup radix-review
+        default: radix-mockup radix-review radix-desk
 jobs:
   patch:
     runs-on: ubuntu-latest

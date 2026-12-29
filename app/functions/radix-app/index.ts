@@ -130,15 +130,30 @@ const isModern = (r: any) => r.site_kind === "ok" && (r.vision?.v === "skip" || 
 async function allLeads() {
   if (LEADS_CACHE && Date.now() - LEADS_CACHE.at < 10 * 60_000) return LEADS_CACHE;
   const out: any[] = [], drop: string[] = [];
-  for (let off = 0; off < 50_000; off += 1000) {
-    const r = await db(`lead_engine_leads?select=id,name,niche,city,address,phone,website,rating,reviews,tier,score,site_kind,presence,alive,angle,signals,choke_points,pressure,social,profile,vision,updated_at&order=id&limit=1000&offset=${off}`);
-    if (!r.ok) throw new Error("lead list read failed " + r.status);
-    out.push(...r.body.filter(isTarget).map(appLead));
-    drop.push(...r.body.filter((x: any) => isModern(x) || x.profile?.closed).map((x: any) => x.id));
-    if (r.body.length < 1000) break;
+  const page = 1000;
+  // Read pages together. A serial walk of the lead table was timing out (504) on the desk.
+  for (let off = 0; off < 50_000; off += page * 6) {
+    const batch = await Promise.all(Array.from({ length: 6 }, (_, i) =>
+      db(`lead_engine_leads?select=id,name,niche,city,address,phone,website,rating,reviews,tier,score,site_kind,presence,alive,angle,signals,choke_points,pressure,social,profile,vision,updated_at&order=id&limit=${page}&offset=${off + i * page}`)));
+    let done = false;
+    for (const r of batch) {
+      if (!r.ok) throw new Error("lead list read failed " + r.status);
+      out.push(...r.body.filter(isTarget).map(appLead));
+      drop.push(...r.body.filter((x: any) => isModern(x) || x.profile?.closed).map((x: any) => x.id));
+      if (r.body.length < page) done = true;
+    }
+    if (done) break;
   }
   LEADS_CACHE = { at: Date.now(), rows: out, drop };
   return LEADS_CACHE;
+}
+async function buildsPaused() {
+  const r = await db("radix_settings?select=value&key=eq.builds_paused");
+  if (!r.ok) return true; // fail closed: if the stop flag cannot be read, do not start a build
+  const v = r.body[0]?.value;
+  if (v == null) return true; // no row means the Dec 28 stop is still in force
+  if (v === false || v?.paused === false) return false;
+  return true;
 }
 async function gz(req: Request, obj: unknown) {
   const body = JSON.stringify(obj);
@@ -239,6 +254,10 @@ Deno.serve(async (req) => {
         return J({ ok: true, taken: taken.map((x: any) => ({ lead_id: x.lead_id, at: x.at, updated_at: x.updated_at })), older: real.filter((m) => !tk.has(m.lead_id)).map((m) => m.lead_id), rejected: bad });
       }
       case "queue_build": {
+        if (await buildsPaused()) {
+          await event("app.queue_build", String(a.lead_id || "") || null, { device, skipped: "builds_paused" });
+          return J({ ok: false, skipped: "builds_paused" });
+        }
         if (limited(ip + ":qb", 40)) return J({ error: "slow down" }, 429);
         const id = String(a.lead_id || "");
         if (!ID.test(id)) return J({ error: "bad lead_id" }, 400);

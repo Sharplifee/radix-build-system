@@ -5,7 +5,7 @@ radix-mockup and radix-review (radix-desk mirrors them), checks the live result,
 Needs VERCEL_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_KEY."""
 import os,sys,json,base64,time,subprocess,hashlib,urllib.request,urllib.error
 from playwright.sync_api import sync_playwright
-patch=sys.argv[1];SRC=(sys.argv[2:3] or ['radix-mockup'])[0];TARGETS=sys.argv[3:] or ['radix-mockup','radix-review'];LIVE=f'https://{SRC}.vercel.app/';T='teamId=team_q46WuBLlBmUi7goBwmqTPZpI'
+patch=sys.argv[1];SRC=(sys.argv[2:3] or ['radix-mockup'])[0];TARGETS=sys.argv[3:] or ['radix-mockup','radix-review','radix-desk'];LIVE=f'https://{SRC}.vercel.app/';T='teamId=team_q46WuBLlBmUi7goBwmqTPZpI'
 VH={'Authorization':'Bearer '+os.environ['VERCEL_TOKEN'],'Content-Type':'application/json'}
 U=os.environ['SUPABASE_URL'].rstrip('/');K=os.environ['SUPABASE_SERVICE_KEY'];SH={'apikey':K,'Authorization':'Bearer '+K}
 def pull(pw,url):
