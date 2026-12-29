@@ -2,7 +2,7 @@ name: Deploy app function
 on:
   workflow_dispatch:
     inputs:
-      name: { description: 'Folder under app/functions', default: 'radix-app' }
+      name: { description: 'Folder under app/functions (radix-app, marauders-map, radix-save-staged)', default: 'radix-app' }
 jobs:
   deploy:
     runs-on: ubuntu-latest
