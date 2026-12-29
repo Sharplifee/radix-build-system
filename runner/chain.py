@@ -73,6 +73,8 @@ def is_california(lead):
 
 # ---------------- one job ----------------
 def run_job(job_id):
+    if builds_paused():
+        print('builds paused; job', job_id, 'left untouched'); return 0
     rows = api(f'/rest/v1/radix_build_jobs?id=eq.{job_id}&select=*')
     if not rows: print('no such job', job_id); return 2
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -249,12 +251,22 @@ def chain(J, times):
 
 # ---------------- queue helpers ----------------
 def queue_lead(lead_id):
+    if builds_paused():
+        print('builds paused; not queueing', lead_id); return None
     open_ = api(f'/rest/v1/radix_build_jobs?select=id,status&lead_id=eq.{q(lead_id)}&status=in.(queued,reading,building,checking)')
     if open_: return open_[0]['id']
     try: return api('/rest/v1/radix_build_jobs', 'POST', {'lead_id': lead_id}, 'return=representation')[0]['id']
     except RuntimeError: return api(f'/rest/v1/radix_build_jobs?select=id&lead_id=eq.{q(lead_id)}&status=in.(queued,reading,building,checking)')[0]['id']
 
+def builds_paused():
+    rows = api('/rest/v1/radix_settings?select=value&key=eq.builds_paused') or []
+    if not rows: return True
+    v = rows[0].get('value')
+    return not (v is False or (isinstance(v, dict) and v.get('paused') is False))
+
 def plan(n):
+    if builds_paused():
+        print('[]'); sys.stderr.write('builds paused; no jobs taken\n'); return
     rec = api('/rest/v1/rpc/radix_requeue_stuck', 'POST', {'stale_minutes': 30}) or []
     for r in rec: log(r['lead_id'], 'stuck_recovered', r['new_status'] == 'queued', {'new_status': r['new_status']}, r['job_id'])
     ids = [r['id'] for r in api(f'/rest/v1/radix_build_jobs?select=id&status=eq.queued&order=requested_at.asc&limit={int(n)}') or []]
@@ -279,7 +291,9 @@ def summary(day=None):
 if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['--job']: sys.exit(run_job(int(a[1])))
-    if a[:1] == ['--lead']: sys.exit(run_job(queue_lead(a[1])))
+    if a[:1] == ['--lead']:
+        job = queue_lead(a[1])
+        sys.exit(0 if job is None else run_job(job))
     if a[:1] == ['--plan']: plan(a[1] if len(a) > 1 else 20); sys.exit(0)
     if a[:1] == ['--summary']: summary(a[1] if len(a) > 1 else None); sys.exit(0)
     print(__doc__); sys.exit(2)
