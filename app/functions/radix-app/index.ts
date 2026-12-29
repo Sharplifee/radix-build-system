@@ -127,25 +127,57 @@ function isTarget(r: any) {
 const HARD = /Website broken|Site disabled|Parked|Not built for phones|Old site builder|Not secure|Stale|Social page only|Booking page only|free web address/i;
 // Graded as current-looking, or clearly a chain / big company / government: never a lead (Dec 21 2026).
 const isModern = (r: any) => r.site_kind === "ok" && (r.vision?.v === "skip" || r.vision?.size === "large");
+const LEADS_CACHE_PATH = "lead-engine/radix-app/leads-cache.json";
+let LEADS_BUILD: Promise<{ at: number; rows: any[]; drop: string[] }> | null = null;
+
+async function readStoredLeads() {
+  try {
+    const r = await fetch(`${SB}/storage/v1/object/${LEADS_CACHE_PATH}`, { headers: H });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (!j || !Array.isArray(j.rows) || !Array.isArray(j.drop) || !j.at) return null;
+    return j as { at: number; rows: any[]; drop: string[] };
+  } catch { return null; }
+}
+async function writeStoredLeads(cache: { at: number; rows: any[]; drop: string[] }) {
+  try {
+    await fetch(`${SB}/storage/v1/object/${LEADS_CACHE_PATH}`, {
+      method: "POST",
+      headers: { ...H, "Content-Type": "application/json", "x-upsert": "true" },
+      body: JSON.stringify(cache),
+    });
+  } catch { /* the desk can still use the in-memory list */ }
+}
+async function buildLeads() {
+  const out: any[] = [], drop: string[] = [];
+  const page = 500;
+  // One page at a time. Six wide reads left connections idle and the desk timed out.
+  for (let off = 0; off < 50_000; off += page) {
+    const r = await db(`lead_engine_leads?select=id,name,niche,city,address,phone,website,rating,reviews,tier,score,site_kind,presence,alive,angle,signals,choke_points,pressure,social,profile,vision,updated_at&order=id&limit=${page}&offset=${off}`);
+    if (!r.ok) throw new Error("lead list read failed " + r.status);
+    out.push(...r.body.filter(isTarget).map(appLead));
+    drop.push(...r.body.filter((x: any) => isModern(x) || x.profile?.closed).map((x: any) => x.id));
+    if (r.body.length < page) break;
+  }
+  const cache = { at: Date.now(), rows: out, drop };
+  LEADS_CACHE = cache;
+  await writeStoredLeads(cache);
+  return cache;
+}
 async function allLeads() {
   if (LEADS_CACHE && Date.now() - LEADS_CACHE.at < 10 * 60_000) return LEADS_CACHE;
-  const out: any[] = [], drop: string[] = [];
-  const page = 1000;
-  // Read pages together. A serial walk of the lead table was timing out (504) on the desk.
-  for (let off = 0; off < 50_000; off += page * 6) {
-    const batch = await Promise.all(Array.from({ length: 6 }, (_, i) =>
-      db(`lead_engine_leads?select=id,name,niche,city,address,phone,website,rating,reviews,tier,score,site_kind,presence,alive,angle,signals,choke_points,pressure,social,profile,vision,updated_at&order=id&limit=${page}&offset=${off + i * page}`)));
-    let done = false;
-    for (const r of batch) {
-      if (!r.ok) throw new Error("lead list read failed " + r.status);
-      out.push(...r.body.filter(isTarget).map(appLead));
-      drop.push(...r.body.filter((x: any) => isModern(x) || x.profile?.closed).map((x: any) => x.id));
-      if (r.body.length < page) done = true;
-    }
-    if (done) break;
+  const stored = await readStoredLeads();
+  if (stored && Date.now() - stored.at < 6 * 60 * 60_000) {
+    LEADS_CACHE = stored;
+    return stored;
   }
-  LEADS_CACHE = { at: Date.now(), rows: out, drop };
-  return LEADS_CACHE;
+  if (!LEADS_BUILD) LEADS_BUILD = buildLeads().finally(() => { LEADS_BUILD = null; });
+  try {
+    return await LEADS_BUILD;
+  } catch (e) {
+    if (stored) { LEADS_CACHE = stored; return stored; }
+    throw e;
+  }
 }
 async function buildsPaused() {
   const r = await db("radix_settings?select=value&key=eq.builds_paused");
