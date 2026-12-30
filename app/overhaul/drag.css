@@ -1,0 +1,9 @@
+/* Pipeline drag: pointer and touch, no scroll-jacking, phone Move fallback. */
+.rx-card{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.rx-move{display:none}
+body.dragging,html.rx-dragging,body.dragging .rx-board,body.dragging #sc,#sc.rx-dragging,.rx-board.rx-dragging{touch-action:none;overscroll-behavior:none}
+body.dragging .rx-col[data-dropk]{outline:1px dashed rgba(61,123,255,.4);outline-offset:-1px}
+@media (max-width:767px){
+  .rx-card{padding-bottom:36px;position:relative}
+  .rx-move{display:inline-flex;align-items:center;justify-content:center;position:absolute;right:10px;bottom:8px;min-height:28px;padding:0 10px;border-radius:999px;border:1px solid rgba(61,123,255,.45);background:rgba(61,123,255,.14);color:#7FA8FF;font-size:12px;font-weight:600}
+}

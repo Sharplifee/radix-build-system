@@ -74,6 +74,7 @@
     const b=e.target.closest&&e.target.closest('[data-rxleadretry]');
     if(b){e.preventDefault();if(window.rxLeadPull)window.rxLeadPull(true);return}
     if(!PAUSED)return;
+    if(e.target.closest&&e.target.closest('.rx-card,[data-movem],[data-act="openLead"],[data-act="openDeal"]'))return;
     const t=e.target.closest&&e.target.closest('[data-place="inbuild"],[data-dropk="inbuild"],[data-act="runNext"]');
     if(!t)return;
     const label=(t.textContent||'')+(t.getAttribute('data-act')||'');

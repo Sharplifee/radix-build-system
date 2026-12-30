@@ -19,7 +19,7 @@
     const bad=blocked(id);
     const drag=lead?`data-dragl="${id}"`:`data-drag="${id}"`;
     const act=lead&&curPlace(id)==='lead'?'openLead':'openDeal';
-    return `<button class="rx-card${bad?' blocked':''}" ${drag} data-act="${S.deals[id]&&curPlace(id)!=='lead'?'openDeal':act}" data-id="${id}"><b>${esc(l.name)}</b><small>${esc(l.niche||'')} · ${esc(l.city||'')}</small><div class="rx-next"><em>${esc(nextLabel(id))}</em><span class="muted">${l.score||''}</span></div></button>`;
+    return `<button class="rx-card${bad?' blocked':''}" ${drag} data-act="${S.deals[id]&&curPlace(id)!=='lead'?'openDeal':act}" data-id="${id}"><b>${esc(l.name)}</b><small>${esc(l.niche||'')} · ${esc(l.city||'')}</small><div class="rx-next"><em>${esc(nextLabel(id))}</em><span class="muted">${l.score||''}</span></div><span class="rx-move" data-movem="${id}">Move</span></button>`;
   }
   function idsIn(key){
     if(key==='lead'){
@@ -59,7 +59,7 @@
       return `<div class="rx-col" data-dropk="${k}"><h4><b>${t}</b><span>${fmtN(all.length)}</span></h4>${show.map(id=>card(id,k==='lead')).join('')}${all.length>show.length?`<div class="rx-empty">${fmtN(all.length-show.length)} more. Search to narrow.</div>`:''}${!all.length?`<div class="rx-empty">None here</div>`:''}</div>`;
     }).join('');
     const filters=[['all','All'],['none','No website'],['social','Social only'],['down','Site down'],['ok','Dated site'],['starter','Template'],['owner','Owner found']].map(([v,t])=>`<button type="button" class="${(ui.leadF||'all')===v?'on':''}" data-rxf="${v}">${t}</button>`).join('');
-    return `<div class="head"><div><div class="eyebrow">Found to paid, left to right. Drag a card, or open it for the next action.</div><h1>Pipeline</h1></div><label class="sfield">${ic('search')}<input id="pq" placeholder="Search the pipeline" value="${esc(ui.pipeQ||'')}"></label></div><div class="rx-filters">${filters}</div><div class="rx-board board">${cols}</div>`;
+    return `<div class="head"><div><div class="eyebrow">Found to paid, left to right. Drag a card, tap Move, or open it for the next action.</div><h1>Pipeline</h1></div><label class="sfield">${ic('search')}<input id="pq" placeholder="Search the pipeline" value="${esc(ui.pipeQ||'')}"></label></div><div class="rx-filters">${filters}</div><div class="rx-board board">${cols}</div>`;
   };
 
   const _numbers=screenNumbers;
