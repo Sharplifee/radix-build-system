@@ -133,7 +133,10 @@ def chain(J, times):
     # a sheet from an older reader is read again (the reader gains new sources, like the Dec 20 social dig)
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from reader.common import READER_VERSION
     fresh = fresh and (fs[0].get('reader_version') or '') >= READER_VERSION
-    if fresh and fs[0]['status'] in ('ok', 'no_own_site', 'dead', 'blocked'):
+    # a sheet nothing could be built from is never reused: queueing the lead again looks at the business again
+    was = (fs[0].get('facts') or {}) if fs else {}
+    fresh = fresh and fs[0]['status'] != 'blocked' and was.get('builder_ready') is not False and (was.get('brief') or (was.get('skip') or {}).get('skip'))
+    if fresh and fs[0]['status'] in ('ok', 'no_own_site', 'dead'):
         log(lead_id, 'read', True, {'skipped': 'fact sheet is fresh', 'status': fs[0]['status']}, job_id)
     else:
         rc, out, err, sec = cmd(['python3', 'runner/read_site.py', lead_id])

@@ -251,7 +251,9 @@ def save(lead_id, row):
     f = row.get('facts') or {}
     if row.get('status') not in ('ok', 'skipped') and not f.get('pages') and not f.get('images'):
         old = known_good(lead_id)
-        if old.get('pages') or old.get('images'):      # a bad moment on the web never wipes out what was already read
+        notes = ' '.join((f.get('social_dig') or {}).get('notes') or []).lower()
+        # a bad moment on the web never wipes out what was already read. Two exceptions: what was read turned out to be another business's page, or nobody ever weighed it (no brief, so nothing can be built from it)
+        if (old.get('pages') or old.get('images')) and old.get('brief') and 'is another business' not in notes:
             log(lead_id, 'read_kept_old', True, {'why': 'this read found nothing, the last one did'}); row = {k: v for k, v in row.items() if k in ('lead_id', 'read_at', 'reader_version')}
             api('/rest/v1/radix_fact_sheets?lead_id=eq.' + urllib.parse.quote(lead_id), 'PATCH', row, {'Prefer': 'return=minimal'}); return
     api('/rest/v1/radix_fact_sheets?on_conflict=lead_id', 'POST', row, {'Prefer': 'resolution=merge-duplicates,return=minimal'})
