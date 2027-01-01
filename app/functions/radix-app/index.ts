@@ -77,7 +77,8 @@ async function listDir(bucket: string, prefix: string) {
 const pickUrl = (v: any): string | null => {
   if (!v) return null;
   if (typeof v === "string") return v;
-  if (typeof v === "object") return v.u || v.url || v.f || null;
+  // only text is a link: some records keep a number (a follower count) under the same name
+  if (typeof v === "object") return [v.u, v.url, v.f].find((x) => typeof x === "string" && x) || null;
   return null;
 };
 function social(rec: any) {
