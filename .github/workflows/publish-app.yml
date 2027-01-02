@@ -1,5 +1,5 @@
 name: Publish the Radix app
-# The app's source is app/main. Any change pushed there goes live on radix-mockup (the iPhone app), radix-review, radix-desk and radix-v3.
+# The app's source is app/main. Any change pushed there goes live on radix-v3 only. The iPhone app (radix-mockup), radix-review and radix-desk show the previous app.
 on:
   push:
     branches: [main]

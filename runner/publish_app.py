@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Publish the Radix app. Usage: publish_app.py [projects...]   Source: app/main (put together by build_app.py).
-The iPhone app shows radix-mockup, so all four links always get the same page together.
+The iPhone app shows radix-mockup.
 Saves the live page first, deploys the page with the stored lead list beside it, then checks that the live pages match.
 Needs VERCEL_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_KEY."""
 import base64, hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_app import build
-TARGETS = sys.argv[1:] or ['radix-mockup', 'radix-review', 'radix-desk', 'radix-v3']
+# Connor put the previous app back on mockup, review and desk (Jan 1 2027, 10:17 PM). This page goes to radix-v3 only until he says otherwise.
+TARGETS = sys.argv[1:] or ['radix-v3']
 T = 'teamId=team_q46WuBLlBmUi7goBwmqTPZpI'
 VH = {'Authorization': 'Bearer ' + os.environ['VERCEL_TOKEN'], 'Content-Type': 'application/json'}
 U = os.environ['SUPABASE_URL'].rstrip('/'); K = os.environ['SUPABASE_SERVICE_KEY']
