@@ -275,9 +275,9 @@ def mark_desk_ready(lead_id, published, job_id):
     deal['stage'] = 'build'
     deal['step'] = 'ready'
     deal['builtAt'] = int(time.time() * 1000)
-    for key, style in (('a', 'slate'), ('b', 'warm')):
+    for key in ('a', 'b'):
         got = published.get(key)
-        if got: deal['v' + key.upper()] = {'style': style, 'url': got['url'], 'site': got['site_id'], 'real': True}
+        if got: deal['v' + key.upper()] = {'url': got['url'], 'site': got['site_id'], 'real': True}
     at = max(int(row.get('at') or 0) + 1, int(time.time() * 1000))
     taken = api('/rest/v1/rpc/radix_app_put', 'POST', {'rows': [{'lead_id': lead_id, 'place': 'ready', 'day': row.get('day'), 'deal': deal, 'at': at, 'device': 'runner'}]})
     log(lead_id, 'desk_ready', True, {'taken': len(taken or []), 'place': 'ready'}, job_id)

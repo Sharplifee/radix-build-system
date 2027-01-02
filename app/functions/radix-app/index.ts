@@ -114,6 +114,7 @@ function appLead(r: any) {
   if (r.site_kind === "ok" && r.vision?.v) o.vd = r.vision.v; // redesign = dated, maybe = plain
   if (Object.keys(lk).length) o.lk = lk;
   if (emails.length) { o.email = emails[0]; o.emails = emails.slice(0, 5); }
+  if (pr.owner) o.owner = pr.owner;
   for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
   return o;
 }
@@ -377,11 +378,13 @@ Deno.serve(async (req) => {
           const ok = jobs.filter((j) => j.lead_id === id && j.status === "published").sort((x, y) => Date.parse(y.requested_at) - Date.parse(x.requested_at))[0];
           if (ok) latest[id] = { ...ok, rebuild_failed: latest[id].error || true };
         }
+        // a version the inspector held back is not a live site: never hand out its link
+        for (const j of Object.values(latest) as any[]) for (const v of ["a", "b"]) if (j.status === "published" && new RegExp("\\bversion " + v + " failed", "i").test(j.error || "")) { j["link_" + v] = null; j["site_" + v] = null; j["held_" + v] = true; }
         // links can also come from the publisher's own record
         const need = Object.values(latest).filter((j: any) => j.status === "published" && (!j.link_a || !j.link_b)).map((j: any) => j.lead_id);
         if (need.length) {
           const s = await db(`radix_sites?select=site_id,lead_id,version,url&lead_id=${inList(need)}`);
-          if (s.ok) for (const x of s.body) { const j = latest[x.lead_id]; if (!j) continue; if (x.version === "a" && !j.link_a) { j.link_a = x.url; j.site_a = j.site_a || x.site_id; } if (x.version === "b" && !j.link_b) { j.link_b = x.url; j.site_b = j.site_b || x.site_id; } }
+          if (s.ok) for (const x of s.body) { const j = latest[x.lead_id]; if (!j) continue; if (x.version === "a" && !j.link_a && !j.held_a) { j.link_a = x.url; j.site_a = j.site_a || x.site_id; } if (x.version === "b" && !j.link_b && !j.held_b) { j.link_b = x.url; j.site_b = j.site_b || x.site_id; } }
         }
         // Human look gate (Connor, Dec 20, 2026): a design counts as looked at once someone opened it from the app (tag desk) after it was built.
         const sites = Object.values(latest).flatMap((j: any) => [j.site_a, j.site_b]).filter(Boolean);
@@ -476,13 +479,48 @@ Deno.serve(async (req) => {
         const cur = await db("radix_settings?select=value&key=eq.app_standard");
         if (!cur.ok) return J({ error: "settings could not be read" }, 502);
         const now = cur.body[0]?.value || null;
-        if (!a.put) return J({ ok: true, value: now ? now.value : null, at: now ? now.at : 0, changeable: true });
+        const paused = await buildsPaused();
+        if (!a.put) return J({ ok: true, value: now ? now.value : null, at: now ? now.at : 0, changeable: true, builds_paused: paused });
         const v = cleanSettings(a.put), at = Math.min(Number(a.at) || 0, Date.now());
         if (!v || !at) return J({ error: "bad settings" }, 400);
-        if (now && now.at >= at) return J({ ok: true, taken: false, value: now.value, at: now.at });
+        if (now && now.at >= at) return J({ ok: true, taken: false, value: now.value, at: now.at, builds_paused: paused });
         const r = await db("radix_settings?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "app_standard", value: { value: v, at, device, changeable: true, note: "Existing desk values. Changeable from Settings." }, updated_at: new Date().toISOString() }) });
         await event("app.settings", null, { device, at, ok: r.ok, value: v, was: now ? now.value : null });
-        return r.ok ? J({ ok: true, taken: true, value: v, at }) : J({ error: "settings were not saved" }, 502);
+        return r.ok ? J({ ok: true, taken: true, value: v, at, builds_paused: paused }) : J({ error: "settings were not saved" }, 502);
+      }
+      // Tasks, change requests and referrals, the same on every device. One row in radix_settings; the newest change to each item wins.
+      case "lists": {
+        const cur = await db("radix_settings?select=value&key=eq.app_lists");
+        if (!cur.ok) return J({ error: "lists could not be read" }, 502);
+        const items: Record<string, any> = Object.fromEntries(arr(cur.body[0]?.value?.items).map((x: any) => [x.id, x]));
+        const put = arr(a.put).slice(0, 200).filter((x: any) => x && /^[A-Za-z0-9_\-]{2,60}$/.test(String(x.id)) && Number(x.u) > 0 && (x.x || (["agenda", "reqs", "refs"].includes(x.l) && x.v && typeof x.v === "object" && JSON.stringify(x.v).length < 3000)));
+        let n = 0;
+        for (const x of put) { const u = Math.min(Number(x.u), Date.now()); if (items[x.id] && items[x.id].u >= u) continue; items[x.id] = x.x ? { id: x.id, u, x: 1 } : { id: x.id, l: x.l, u, v: x.v }; n++; }
+        const all = Object.values(items).filter((x: any) => !x.x || x.u > Date.now() - 30 * 864e5).sort((p: any, q: any) => q.u - p.u).slice(0, 1000);
+        if (n) {
+          const r = await db("radix_settings?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: "app_lists", value: { items: all }, updated_at: new Date().toISOString() }) });
+          await event("app.lists", null, { device, changed: n, ok: r.ok });
+          if (!r.ok) return J({ error: "lists were not saved" }, 502);
+        }
+        return J({ ok: true, items: all });
+      }
+      // A business typed in on any device becomes a real lead. Sending it twice never makes two.
+      case "add_lead": {
+        const l = a.lead || {}, t = (x: any, n: number) => String(x ?? "").trim().slice(0, n);
+        const id = ("app_" + String(l.id || "").replace(/[^A-Za-z0-9_\-]/g, "")).slice(0, 80), name = t(l.name, 120);
+        if (id.length < 8 || !name) return J({ error: "a name is needed" }, 400);
+        if (limited(ip + ":al", 20)) return J({ error: "slow down" }, 429);
+        const web = /^https?:\/\//i.test(t(l.web, 300)) ? t(l.web, 300) : null, kind = ["none", "social", "down", "starter", "ok"].includes(l.sk) ? l.sk : "none";
+        const row: any = { id, name, niche: t(l.niche, 80) || null, city: t(l.city, 80) || null, phone: t(l.phone, 40) || null, website: web, site_kind: kind, presence: t(l.pres, 80) || null, tier: "A", score: Math.min(99, Math.max(1, Number(l.score) || 85)),
+          reviews: 0, angle: t(l.angle, 400) || null, signals: [[t(l.why, 120) || "Added in the app", ""]], source: "added in the app", profile: { hand: true, owner: t(l.owner, 120) || undefined, emails: t(l.email, 120) ? [t(l.email, 120)] : undefined, added_by: device } };
+        if (kind === "ok") row.vision = { v: "redesign", by: "added by hand" };
+        const r = await db("lead_engine_leads?on_conflict=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(row) });
+        await event("app.add_lead", id, { device, name, ok: r.ok, status: r.status });
+        if (!r.ok) return J({ error: "the lead was not saved", status: r.status }, 502);
+        const lead = { ...appLead({ ...row, updated_at: new Date().toISOString() }), owner: t(l.owner, 120) || undefined };
+        const cache = await allLeads();
+        if (cache.at && !cache.rows.some((x: any) => x.id === id)) { cache.rows.push(lead); await writeStoredLeads(cache); }
+        return J({ ok: true, lead });
       }
       case "log": {
         const ev = (Array.isArray(a.events) ? a.events : []).slice(0, MAX_LOG).map((e: any) => ({

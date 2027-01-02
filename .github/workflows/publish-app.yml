@@ -1,0 +1,17 @@
+name: Publish the Radix app
+# The app's source is app/main. Any change pushed there goes live on radix-mockup (the iPhone app), radix-review, radix-desk and radix-v3.
+on:
+  push:
+    branches: [main]
+    paths: ['app/main/**', 'runner/build_app.py', 'runner/publish_app.py', '.github/workflows/publish-app.yml']
+  workflow_dispatch:
+concurrency: { group: publish-app, cancel-in-progress: false }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put together, save the old page, publish, check
+        env: { VERCEL_TOKEN: '${{ secrets.VERCEL_TOKEN }}', SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}' }
+        run: python3 runner/publish_app.py

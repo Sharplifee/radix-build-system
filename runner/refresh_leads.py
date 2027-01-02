@@ -65,6 +65,7 @@ def app_lead(r):
     if r.get('site_kind') == 'ok' and (r.get('vision') or {}).get('v'): o['vd'] = r['vision']['v']
     if lk: o['lk'] = lk
     if emails: o['email'] = emails[0]; o['emails'] = emails[:5]
+    if isinstance(pr.get('owner'), str) and pr['owner']: o['owner'] = pr['owner']
     return {k: v for k, v in o.items() if v is not None}
 
 def main():
