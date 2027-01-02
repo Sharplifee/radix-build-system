@@ -42,7 +42,7 @@ const builtIds=()=>{const s=new Set(Object.keys(FDM));for(const id in S.deals){c
 
 /* ---------- what has been opened, by him and by them ---------- */
 function lineSeen(id,url){if(((RXS&&RXS.looked)||{})[url])return true;const f=FDM[id];if(!f)return false;return url===f.link_a?fdSeen(f,'a'):url===f.link_b?fdSeen(f,'b'):false}
-const lineFresh=id=>{const d=D(id);return!!(d&&d.vA)&&!lineSeen(id,d.vA.url)&&!(d.vB&&lineSeen(id,d.vB.url))};
+const lineFresh=id=>{const d=D(id);return!!(d&&d.vA)&&!d.vA.hand&&!lineSeen(id,d.vA.url)&&!(d.vB&&lineSeen(id,d.vB.url))};
 function rxLookMiss(id){const d=D(id),out=[];if(!d)return out;if(d.vA&&!lineFresh(id))return out;for(const[v,x]of[['A',d.vA],['B',d.vB]])if(x&&x.url)out.push({v,url:x.url});return out.slice(0,1)};
 const QDAYS=()=>S.std.quiet||3,lastSent=d=>Math.max(d.sentAt||0,d.resentAt||0);
 const lineQuiet=id=>{const d=S.deals[id];return!!d&&d.stage==='sent'&&Date.now()-lastSent(d)>=QDAYS()*DAY};
@@ -60,8 +60,8 @@ function visOf(id){const v=VIS[id];if(RXS&&!(v&&(v.busy||Date.now()-v.t<240000))
 const whenTxt=t=>(isToday(t)?'today':fmtD(t))+', '+fmtT(t),durTxt=s=>s<90?Math.round(s)+' sec':Math.round(s/60)+' min';
 function lineStatus(id,p){const d=D(id),j=rxJob(id);
  if(p==='queued')return RXU.paused?'In line. Building is off.':j&&RX_OPEN.includes(j.status)?rxStatusText(j):'In line to be designed.';
- if(p==='inbuild'){if(d&&d.vA&&d.vA.hand)return'Being designed by hand.';if(lineFailed(id))return rxStatusText(j);if(RXU.paused)return'Waiting. Building is off.';return j?rxStatusText(j):'Waiting for the builder.'}
- if(p==='review')return lineFresh(id)?'Finished '+fmtD(d.builtAt||d.since)+'. Not opened yet.':'Finished '+fmtD(d.builtAt||d.since)+'. You\'ve seen it.';
+ if(p==='inbuild'){if(d&&d.vA&&d.vA.hand)return'Being designed by hand.';if(lineFailed(id))return rxStatusText(j).replace(/Not built: ?/,'');if(RXU.paused)return'Waiting. Building is off.';return j?rxStatusText(j):'Waiting for the builder.'}
+ if(p==='review'&&d.vA.hand)return'Made by hand. Updated '+fmtD(d.since)+'.';if(p==='review')return lineFresh(id)?'Finished '+fmtD(d.builtAt||d.since)+'. Not opened yet.':'Finished '+fmtD(d.builtAt||d.since)+'. You\'ve seen it.';
  if(p==='ready')return'Approved'+(d.okAt>1?' '+fmtD(d.okAt):'')+'. Ready to go out.';
  if(p==='sent'){const t=lastSent(d);return(d.resentAt?'Sent again ':'Delivered ')+(t>1?whenTxt(t):'')+'. Not opened yet.'}
  if(p==='engaged'){const v=visOf(id);if(v)return`Opened ${v.opens} time${v.opens===1?'':'s'}, last ${whenTxt(v.last)}. ${durTxt(v.secs)} on it, ${v.phone&&v.pc?'phone and computer':v.phone?'phone':'computer'}.${v.fwd?' Passed along to someone else.':''}`;return d.openedAt?'Opened '+whenTxt(d.openedAt)+'.':'In conversation.'}
@@ -118,11 +118,12 @@ function sendModal(id){const l=LMAP[id],miss=rxLookMiss(id);if(miss.length){wind
  if(p==='lead')return{label:'Add to the queue',sub:'Goes in for '+dLabel(qNextOpen())+'.',run:()=>placeDeal(id,'queued')};
  if(p==='queued'&&RXU.paused)return{label:'Change the day',sub:'Building is off. It waits here until you turn it on.',run:()=>moveMenu(id)};
  if(p==='inbuild'&&d&&d.vA)return{label:'Move to Review',sub:'When the design is finished.',run:()=>placeDeal(id,'review')};
- if(p==='inbuild'&&RXU.paused&&!lineFailed(id))return{label:'Move it',sub:'Building is off. It waits here until you turn it on.',run:()=>moveMenu(id)};
+ if(p==='inbuild'&&RXU.paused&&lineFailed(id))return{label:'Back to Leads',sub:rxStatusText(rxJob(id)).replace(/Not built: ?/,''),run:()=>placeDeal(id,'lead')};
+ if(p==='inbuild'&&RXU.paused)return{label:'Move it',sub:'Building is off. It waits here until you turn it on.',run:()=>moveMenu(id)};
  if(p==='review')return{label:'Mark complete',sub:'Happy with it? It moves on and waits to be delivered.',run:()=>approve(id)};
  if(p==='ready')return{label:'Deliver',sub:'Sends them a private link, so you see when they open it.',run:()=>sendModal(id)};
  if(p==='sent')return lineQuiet(id)?{label:'Send it again',sub:`Not opened in ${Math.floor((Date.now()-lastSent(d))/DAY)} days.`,run:()=>sendModal(id)}:{label:'Log a call',sub:'It moves to Engaged by itself when they open it.',run:()=>callModal(id)};
- return _na(id)}}
+ const a=_na(id);if(p==='engaged'&&!d.attempts&&/ again$/.test(a.label))a.label=a.label.replace(/ again$/,'');return a}}
 function nextUp(){const m=lineMap();return m.engaged.filter(lineDue)[0]||m.ready[0]||m.sent.find(lineQuiet)||m.engaged[0]||m.sent[0]||null};
 {const _rq=rxRequest;rxRequest=function(id,why){if(RXU.paused){toast('Building is off','Nothing is designed until you turn it on');return}return _rq(id,why)}}
 
@@ -137,11 +138,11 @@ function rxLinks(id){const d=D(id),l=LMAP[id],j=rxJob(id);if(!l)return'';const o
  if(lineFailed(id))return`<div class="rxl"><span class="pill p-red"><i></i>Design stopped</span></div>`;return''};
 const STDESC={lead:'Businesses worth a new site. Add the ones you want designed.',queued:'In line to be designed, by day.',inbuild:'Being designed now.',review:'Finished designs. Open each one, then mark it complete.',ready:'Approved and ready to go out.',sent:'Delivered, and waiting for them to open it.',engaged:'They opened it. Call, offer, close.',lost:'Said no, or not a fit.'};
 const STEMPTY={lead:'No leads match.',queued:'Nothing in line. Add businesses from Leads.',inbuild:'Nothing is being designed.',review:'Nothing to review.',ready:'Designs you mark complete in Review land here.',sent:'Nothing delivered yet.',engaged:'When a business opens its site, it lands here by itself.',lost:'Nothing lost.'};
-function lineNote(k,m){if(k==='review'){const n=m.review.filter(lineFresh).length;return n?[n+' new','n']:null}if(k==='sent'){const n=m.sent.filter(lineQuiet).length;return n?[n+' no activity','w']:null}
- if(k==='inbuild'){const n=m.inbuild.filter(lineFailed).length;return n?[n+' stopped','w']:null}if(k==='engaged'){const n=m.engaged.filter(lineDue).length;return n?[n+' to call','n']:null}if(k==='queued'){const n=qCount(isoD(new Date(today0())));return n?[n+' today','']:null}return null}
+function lineNote(k,m){if(k==='review'){const n=m.review.filter(lineFresh).length;return n?[n+' new','lnw']:null}if(k==='sent'){const n=m.sent.filter(lineQuiet).length;return n?[n+' no activity','lwn']:null}
+ if(k==='inbuild'){const n=m.inbuild.filter(lineFailed).length;return n?[n+' stopped','lwn']:null}if(k==='engaged'){const n=m.engaged.filter(lineDue).length;return n?[n+' to call','lnw']:null}if(k==='queued'){const n=qCount(isoD(new Date(today0())));return n?[n+' today','']:null}return null}
 function lineGrid(on){const m=lineMap();return`<nav class="ln" aria-label="Pipeline stages">${PLACES.slice(0,7).map(([k,t])=>{const x=lineNote(k,m);return`<a class="lnc${on===k?' on':''}" href="#/app/pipeline/${k}" data-dropk="${k}"${on===k?' aria-current="true"':''}><span>${t}</span><b class="num">${fmtN(m[k].length)}</b>${x?`<small class="${x[1]}">${x[0]}</small>`:''}</a>`}).join('')}</nav>`}
 function lineCard(id){const l=LMAP[id],p=curPlace(id),d=D(id),s=picOf(id),o=ownerOf(l),quiet=p==='sent'&&lineQuiet(id),fresh=p==='review'&&lineFresh(id),bad=p==='inbuild'&&lineFailed(id);
- const tag=fresh?'<em class="ltag n">New</em>':quiet?'<em class="ltag w">No activity</em>':bad?'<em class="ltag w">Stopped</em>':p==='engaged'&&d.offer?`<em class="ltag n">${money(d.offer.amt)}${d.offer.terms==='monthly'?'/mo':''} offer</em>`:'';
+ const tag=fresh?'<em class="ltag lnw">New</em>':quiet?'<em class="ltag lwn">No activity</em>':bad?'<em class="ltag lwn">Stopped</em>':p==='engaged'&&d.offer?`<em class="ltag lnw">${money(d.offer.amt)}${d.offer.terms==='monthly'?'/mo':''} offer</em>`:'';
  const sub=[l.niche,(l.city||'').replace(/,\s*[A-Z]{2}$/,'')].filter(Boolean).join(' · '),na=nextAction(id);let btn;
  const act=(t,c)=>`<button class="btn ${c||''}" data-act="runNext" data-id="${id}">${esc(t)}</button>`;
  if(p==='lead')btn=`<button class="btn" data-place="queued" data-id="${id}">Add to queue</button>`;
@@ -151,10 +152,10 @@ function lineCard(id){const l=LMAP[id],p=curPlace(id),d=D(id),s=picOf(id),o=owne
  else if(p==='inbuild'&&d&&d.vA)btn=openSite(id,d.vA,'Open the design','out')+act('To Review','out');
  else btn=act(na.label,p==='queued'||(p==='inbuild'&&!bad)?'out':'');
  const big=s&&(p==='review'||p==='ready'),row=s&&!big;
- return`<article class="card lc${big?' big':''}${row?' row':''}" role="button" tabindex="0" ${p==='lead'||p==='queued'?'data-dragl':'data-drag'}="${id}" data-act="openDeal" data-id="${id}">
+ return`<article class="card lc${big?' big':''}${row?' lrw':''}" role="button" tabindex="0" ${p==='lead'||p==='queued'?'data-dragl':'data-drag'}="${id}" data-act="openDeal" data-id="${id}">
  ${s?`<div class="lcp"><img src="${esc(s)}" alt="" loading="lazy" draggable="false">${big?tag:''}</div>`:''}
  <div class="lcb"><div class="lct"><b>${esc(l.name)}</b>${!big&&tag?tag:p==='lead'&&l.score?`<span class="score ${sc(l.score)}">${l.score}</span>`:''}</div><span class="lcm">${esc(sub)}${p==='lead'&&l.rating?` · ★ ${l.rating}`:''}</span>
- ${p==='lead'?`${l.ab?`<p class="lcs">${esc(l.ab)}</p>`:''}<div class="lcf">${siteChip(l)}<span class="muted">${o?esc(o):'Owner not found yet'}</span></div>`:`<p class="lcs">${esc(lineStatus(id,p))}</p>`}</div>
+ ${p==='lead'?`${l.ab&&l.ab.toLowerCase()!==(l.niche||'').toLowerCase()?`<p class="lcs">${esc(l.ab)}</p>`:''}<div class="lcf">${siteChip(l)}<span class="muted">${o?esc(o):'Owner not found yet'}</span></div>`:`<p class="lcs">${esc(lineStatus(id,p))}</p>`}</div>
  <div class="lca">${btn}<button class="btn ghost lcmv" data-movem="${id}" aria-label="Move ${esc(l.name)}">Move</button></div></article>`}
 const jobAt=id=>{const d=D(id);return d?d.builtAt||d.since||0:0};
 function lineSort(k,ids){const sc_=id=>LMAP[id].score||0;
@@ -187,7 +188,7 @@ document.addEventListener('change',e=>{const s=e.target.closest&&e.target.closes
 function bizPage(id){return curPlace(id)==='lead'?`<div class="dealpage"><div class="dtop"><button class="btn ghost sm" data-act="go" data-h="#/app/pipeline">${ic('chevL')} Pipeline</button></div>${leadPane(LMAP[id])}</div>`:dealPage(id)}
 /* what Marauder's Map saw, on the business page */
 function lineVisit(id){const d=D(id),p=curPlace(id);if(!d||!d.sentAt)return'';const v=visOf(id),cell=(a,b)=>`<div><small>${a}</small><b class="num">${b}</b></div>`;
- return`<div class="card pad sec lvis"><div class="sech"><h3>What they did with it</h3>${lineQuiet(id)?'<em class="ltag w">No activity</em>':''}</div>${v?`<div class="lvg">${cell('Opened',v.opens+(v.opens===1?' time':' times'))}${cell('Last opened',whenTxt(v.last))}${cell('Time on it',durTxt(v.secs))}${cell('Read down to',Math.round(v.deep)+'%')}${cell('On',v.phone&&v.pc?'Phone and computer':v.phone?'Phone':'Computer')}${v.fwd?cell('Passed along',v.fwd+' other device'+(v.fwd===1?'':'s')):''}</div>`:`<p class="muted">${d.openedAt?'Opened '+whenTxt(d.openedAt)+'.':'Delivered '+(d.sentAt>1?whenTxt(d.sentAt):'')+'. Not opened yet.'}</p>`}</div>`}
+ return`<div class="card pad sec lvis"><div class="sech"><h3>What they did with it</h3>${lineQuiet(id)?'<em class="ltag lwn">No activity</em>':''}</div>${v?`<div class="lvg">${cell('Opened',v.opens+(v.opens===1?' time':' times'))}${cell('Last opened',whenTxt(v.last))}${cell('Time on it',durTxt(v.secs))}${cell('Read down to',Math.round(v.deep)+'%')}${cell('On',v.phone&&v.pc?'Phone and computer':v.phone?'Phone':'Computer')}${v.fwd?cell('Passed along',v.fwd+' other device'+(v.fwd===1?'':'s')):''}</div>`:`<p class="muted">${d.openedAt?'Opened '+whenTxt(d.openedAt)+'.':'Delivered '+(d.sentAt>1?whenTxt(d.sentAt):'')+'. Not opened yet.'}</p>`}</div>`}
 
 /* ---------- today ---------- */
 function doFirst(){const m=lineMap(),R=[],names=a=>{const n=a.slice(0,2).map(id=>LMAP[id].name);return esc(n.join(', '))+(a.length>2?` and ${a.length-2} more`:'')},row=(k,t,s,h)=>R.push(`<a class="dfr" href="${h}"><span>${k}</span><div><b>${t}</b><small>${s}</small></div>${ic('chevR')}</a>`),n1=(n,a,b)=>n+' '+(n===1?a:b||a+'s'),to=(a,k)=>a.length===1?'#/app/pipeline/'+a[0]:'#/app/pipeline/'+k;
@@ -209,7 +210,7 @@ function screenToday(){return`<div class="head"><div><div class="eyebrow">${new 
 {const _n=screenNumbers,_g=screenGoals;screenNumbers=function(){const v=ui.numV||'results',s=S.std.sites;
  return`<div class="head"><h1>Numbers</h1><div class="seg" role="group" aria-label="Show">${[['results','Results'],['goal','Goal'],['calendar','Calendar']].map(([k,t])=>`<button class="${v===k?'on':''}" data-act="numV" data-v="${k}">${t}</button>`).join('')}</div></div>
  ${v==='goal'?_g():v==='calendar'?`<section class="card mf" aria-label="Revenue calendar">${planHTML(planOf(),true)}</section>`:`${statusBand()}<div class="lgap"></div>${_n()}<section class="card hero2 lgap2"><div class="hh"><div class="eyebrow">Sites delivered, last 14 days</div></div><div class="chartw">${areaChart(series(e=>e.k==='send'),s,{labels:dayLabels(14),aria:'Sites delivered per day, last 14 days, dashed line is the standard',stdLabel:'standard '+s})}</div></section>`}`}}
-ACT.numV=function(d){ui.numV=d.v;render()};
+ACT.numV=function(d){ui.numV=d.v;if(location.hash!=='#/app/numbers')location.hash='#/app/numbers';else render()};
 
 /* ---------- settings: the real references, read live ---------- */
 const REFP='https://taste-library-lemon.vercel.app/#/references',REFS={list:[],state:'',at:0,busy:false};

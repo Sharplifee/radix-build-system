@@ -144,6 +144,9 @@ R(""" <div class="setcol"><div class="card pad"><h3>Price rule</h3>""", """ <div
 stamp = time.strftime('%b %-d, %-I:%M %p', time.localtime(time.time())) if not os.environ.get('STAMP') else os.environ['STAMP']
 R("""style="margin-top:12px">Clear local changes</button></div></div></div></div>`}""", """style="margin-top:12px">Clear local changes</button> <a class="btn ghost" style="margin-top:12px" href="#/site">Public website</a></div></div></div><p class="lver">${window.__RX_BUILD?'App build '+esc(window.__RX_BUILD)+' · ':''}Page updated """ + stamp + """</p></div>`}""")
 R("""<div class="eyebrow">The standard, price rule and data</div>""", '')
+R("sites:{t:'Sites sent a day'", "sites:{t:'Sites delivered a day'")
+R("(tl.filter(e=>e.k==='call'||e.k==='text').slice(-1)[0]||{}).at||d.sentAt", "d.openedAt||(tl.filter(e=>e.k==='call'||e.k==='text').slice(-1)[0]||{}).at||d.sentAt")
+R("${fmtN(CN.total)} businesses scored; ${fmtN(CN.embedded)} are loaded here. Lead moves", "${fmtN(CN.total)} businesses scored. Lead moves")
 # ---------- put the new line in ----------
 R("\nboot();try{rxStart()}", "\n" + open(os.path.join(H, 'line.js'), encoding='utf-8').read() + "\nboot();try{rxStart()}")
 out = src[:i] + js + src[j:]; c = out.index('</style>'); out = out[:c] + open(os.path.join(H, 'line.css'), encoding='utf-8').read() + out[c:]
