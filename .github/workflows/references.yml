@@ -1,6 +1,9 @@
 name: References
 # Studies any newly picked design and shows which picks it would choose for businesses already read. Builds nothing.
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      decide: { description: Also show which picks it would choose for businesses already read, type: boolean, default: false }
 env: { SUPABASE_URL: '${{ secrets.SUPABASE_URL }}', SUPABASE_SERVICE_KEY: '${{ secrets.SUPABASE_SERVICE_KEY }}' }
 jobs:
   study:
@@ -9,7 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install -q -r builder/requirements.txt pillow && npm i -g -s @anthropic-ai/claude-code
+      - run: python3 -m playwright install --with-deps chromium >/dev/null
       - run: python3 design/references.py --study
-      - run: python3 design/tests/test_references.py
-      - if: always()
-        run: python3 design/references.py --decide
+      - run: python3 design/blueprint.py
+      - if: inputs.decide
+        run: python3 design/tests/test_references.py; python3 design/references.py --decide

@@ -183,7 +183,12 @@ def plan(F):
     refs = live()
     if not refs: raise NoPicks('no designs are picked right now. Pick some in the Radix reference library first')
     from design import blueprint as BP
-    bps = {str(r['id']): BP.get(r) for r in refs}
+    bps = {}
+    for r in refs:      # one pick whose pictures can't be read right now never stops the others; it is tried again on the next build
+        try: bps[str(r['id'])] = BP.get(r)
+        except Exception as ex: sys.stderr.write(f"pick {r['id']} could not be studied just now: {str(ex)[:200]}\n")
+    refs = [r for r in refs if str(r['id']) in bps]
+    if not refs: raise RuntimeError('none of the picked designs could be read just now, so nothing was built')
     def load(u): return Image.open(io.BytesIO(urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'radix-builder/1.0'}), timeout=40).read())).convert('RGB')
     from design import trace as TR
     said = {k: v for k, v in notes().items() if k in bps}; used = {}; me = str((F.get('lead') or {}).get('id') or '')

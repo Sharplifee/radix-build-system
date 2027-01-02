@@ -1,6 +1,6 @@
 # Builder (job 5)
 
-One lead's fact sheet + one style -> one finished one-page site.
+One lead's fact sheet + one picked reference -> one finished site.
 
 ```
 python3 builder/build.py --lead <lead_id> --version a|b --out <file.html>
@@ -8,10 +8,9 @@ python3 builder/build.py --lead <lead_id> --version a|b --out <file.html>
 
 - Exit 0 and one line saying what was built; non-zero and one line saying why on failure.
 - Reads the fact sheet from `radix_fact_sheets` (`--fact-file f.json` to use a file instead).
-- Style: runs `design/pick.py "<business type>" --seed <lead_id>` (first id for a, second for b), loads
-  `design/styles/<id>/style.json` + `base.css` + `design/brand.py` brand colour, and writes the markup in
-  `design/MARKUP.md`. Builder-only extras use the `b5-` prefix (photo grid, ticks, phone call bar).
-  If `design/` is ever missing it falls back to the two marked stand-ins in `builder/standin_styles/`.
+- Look: follows one design Connor has picked on Radix.designs, read live from
+  https://taste-library-lemon.vercel.app/references.json at every build (`design/references.py`). There are no
+  built-in styles and no fallback: an empty list, or nothing on it that suits the business, stops the build.
 - Words: a model rewords the business's own text into headline, subhead, services, about, highlights,
   and (word-for-word only) reviews. Models in order, all free: Groq `openai/gpt-oss-120b`,
   Groq `qwen/qwen3.8-27b`, Groq `openai/gpt-oss-20b`, Cloudflare Workers AI `llama-3.3-70b`.
