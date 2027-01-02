@@ -209,12 +209,12 @@ async function gz(req: Request, obj: unknown) {
   return new Response(stream, { headers: { ...CORS, "Content-Type": "application/json", "Content-Encoding": "gzip" } });
 }
 
-const LIM: Record<string, [number, number]> = { sites: [1, 10000], contact: [1, 100], close: [1, 100], price: [300, 10000], cost: [0, 10000], days: [1, 7], comm: [0, 100], ref: [0, 10000] };
+const LIM: Record<string, [number, number]> = { sites: [1, 10000], contact: [1, 100], close: [1, 100], price: [300, 10000], cost: [0, 10000], days: [1, 7], comm: [0, 100], ref: [0, 10000], quiet: [1, 60] };
 function cleanSettings(p: any) {
   if (!p || typeof p !== "object" || JSON.stringify(p).length > 6000 || !p.std || !p.goal) return null;
   const std: Record<string, number> = {};
   for (const [k, [lo, hi]] of Object.entries(LIM)) {
-    if (p.std[k] === undefined) { if (k === "comm" || k === "ref") continue; return null; }
+    if (p.std[k] === undefined) { if (k === "comm" || k === "ref" || k === "quiet") continue; return null; }
     const n = Number(p.std[k]); if (!Number.isFinite(n) || n < lo || n > hi) return null; std[k] = n;
   }
   const amt = Number(p.goal.amt); if (!(amt > 0 && amt <= 1e9) || !["revenue", "profit"].includes(p.goal.type) || !DAY.test(String(p.goal.date))) return null;
@@ -444,6 +444,12 @@ Deno.serve(async (req) => {
           : await db("radix_reference_notes?on_conflict=ref_id,layer", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ ref_id: ref, layer, verdict: v, site_id: a.site_id ? String(a.site_id).slice(0, 120) : null, at: new Date().toISOString() }) });
         await event("app.reference_note", null, { device, ref, layer, verdict: v, ok: r.ok });
         return r.ok ? J({ ok: true }) : J({ error: "note was not saved" }, 502);
+      }
+      case "references": {     // the designs picked on Radix.designs right now: the same live list every build reads
+        const r = await fetch(`https://taste-library-lemon.vercel.app/references.json?t=${Date.now()}`, { headers: { "Cache-Control": "no-cache" } }).catch(() => null);
+        const j = r && r.ok ? await r.json().catch(() => null) : null;
+        if (!j || !Array.isArray(j.references)) return J({ error: "your picks could not be read" }, 502);
+        return J({ ok: true, references: j.references.map((x: any) => ({ id: x.id, url: x.url, brand_name: x.brand_name, search_label: x.search_label, category: x.category, screenshot: x.screenshot })) });
       }
       case "reference_pick": {   // the same switch as in the reference library
         const ref = Number(a.ref_id);
