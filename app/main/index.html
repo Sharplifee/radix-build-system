@@ -598,6 +598,7 @@ html.motion-on:not(.still) .bbits:not(.seen) i.on,html.motion-on:not(.still) .hm
 .trr{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px}.trr img{width:100%;border-radius:var(--r-md)}
 .trl{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--line)}.trl b{color:var(--ink);font-weight:500}
 .sbar{padding:7px var(--s8);font-size:var(--t-xs);color:var(--muted);background:var(--card);border-bottom:1px solid var(--line)}
+.btag{display:inline-block;margin-left:10px;padding:3px 10px;border-radius:var(--r-pill);background:var(--acc);color:var(--acc-ink);letter-spacing:0;text-transform:none;font-size:12px}
 /* room for the clock and the home bar when the page fills the whole screen */
 .top,.drawer{border-top:env(safe-area-inset-top,0px) solid transparent}.tabbar,.db{margin-bottom:env(safe-area-inset-bottom,0px)}
 @media (max-width:1180px){.refs{grid-template-columns:repeat(3,minmax(0,1fr))}.sbar{padding-inline:var(--s5)}}
@@ -1208,7 +1209,9 @@ const stagePill = st => pill(STAGE[st]||st, st==='lost'?'b':st==='live'||st==='c
 const kindPill = l => { const k=kindOf(l); return pill(KIND[k], k==='down'?'b':''); };
 const score = l => '<span class="score '+(l.score>=80?'hi':'')+'" title="Lead score">'+l.score+'</span>';
 const av = n => '<span class="av">'+initials(n)+'</span>';
-const head = (eb,title,sub,right='') => '<div class="head"><div><div class="eyebrow">'+eb+'</div><h1>'+title+'</h1>'+(sub?'<p class="sub">'+sub+'</p>':'')+'</div><div class="row wrap">'+right+'</div></div>';
+/* the iPhone app tells the page which build it is */
+const buildTag = () => window.__RX_BUILD ? '<span class="btag">Build '+esc(window.__RX_BUILD)+'</span>' : '';
+const head = (eb,title,sub,right='') => '<div class="head"><div><div class="eyebrow">'+eb+buildTag()+'</div><h1>'+title+'</h1>'+(sub?'<p class="sub">'+sub+'</p>':'')+'</div><div class="row wrap">'+right+'</div></div>';
 const card = (title,sub,body,o={}) => '<section class="card '+(o.c||'')+'" '+(o.attr||'')+'>'+(title?'<div class="ch"><div><h2>'+title+'</h2>'+(sub?'<p>'+sub+'</p>':'')+'</div>'+(o.r||'')+'</div>':'')+body+'</section>';
 const empty = (t,btn='',i='inbox') => '<div class="empty">'+ic(i)+'<span>'+t+'</span>'+btn+'</div>';
 const seg = (key,opts) => '<div class="seg" role="group">'+opts.map(([v,t])=>'<button class="'+(String(ui[key])===String(v)?'on':'')+'" data-ui="'+key+'" data-v="'+v+'" aria-pressed="'+(String(ui[key])===String(v))+'">'+t+'</button>').join('')+'</div>';
