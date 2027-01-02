@@ -1859,7 +1859,7 @@ function openDrawer(id, quiet){
     +'<div><span>Attempts</span><b>'+(d?d.attempts||0:0)+'</b></div>'
     +'</div>'
     +'<div class="calltips"><h4>Call tips &amp; coaching</h4><ul>'
-    +'<li><b>Opener:</b> "Hey '+esc(who)+', we already built a finished website for '+esc(l.name)+' — did you get a chance to see the link?"</li>'
+    +'<li><b>Opener:</b> "Hey '+esc(first(owner(l))||'there')+', we already built a finished website for '+esc(l.name)+' — did you get a chance to see the link?"</li>'
     +'<li><b>Price anchor:</b> Never volunteer the $300 floor. Anchor at $500–$1,000 (or $100/mo, 3-mo min) and only drop to $300 full / $150×2 if they push back.</li>'
     +(l.angle?'<li><b>Angle:</b> '+esc(l.angle)+'</li>':'')
     +(l.why?'<li><b>Why they need it:</b> '+esc(l.why)+'</li>':'')

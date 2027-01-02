@@ -21,8 +21,8 @@ def get(url, data=None, headers=None, timeout=90):
 
 def live(name): return get(f'https://{name}.vercel.app/?x={time.time()}', headers={'Cache-Control': 'no-cache'})
 
-def vercel(path, body=None):
-    try: return json.load(urllib.request.urlopen(urllib.request.Request('https://api.vercel.com' + path, method='POST' if body else 'GET', data=json.dumps(body).encode() if body else None, headers=VH), timeout=240))
+def vercel(path, body=None, method=None):
+    try: return json.loads(urllib.request.urlopen(urllib.request.Request('https://api.vercel.com' + path, method=method or ('POST' if body else 'GET'), data=json.dumps(body).encode() if body is not None else None, headers=VH), timeout=240).read() or b'{}')
     except urllib.error.HTTPError as e: return {'_err': e.code, '_body': e.read().decode()[:300]}
 
 def main():
@@ -51,6 +51,12 @@ def main():
             if s in ('READY', 'ERROR', 'CANCELED'): break
             time.sleep(4)
         if s != 'READY': sys.exit(f'{name} did not go live: {s}')
+    # A link that was once rolled back keeps showing the old page until the new one is put forward by name.
+    time.sleep(5)
+    for name, did in ids:
+        if md5(live(name)) == md5(page): continue
+        pid = vercel(f'/v9/projects/{name}?{T}').get('id')
+        print(name, 'was held on an older page; putting the new one forward', vercel(f'/v10/projects/{pid}/promote/{did}?{T}', {}, 'POST'))
     left = list(TARGETS)
     for wait in (4, 8, 15, 20, 30):
         time.sleep(wait); left = [x for x in left if md5(live(x)) != md5(page)]
