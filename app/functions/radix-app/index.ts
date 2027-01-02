@@ -192,6 +192,8 @@ async function allLeads() {
   // The desk never rebuilds the list. The refresh job writes the stored file.
   return { at: 0, rows: [], drop: [], refreshing: true } as { at: number; rows: any[]; drop: string[]; refreshing?: boolean };
 }
+// client projects made by hand before the builder existed: in the pipeline, not in the lead list
+const ROSTER = new Set(["oteo", "oteopriv", "mckell", "sleepy", "moto", "summit", "bosch", "legacy"].map((x) => "roster_" + x));
 async function buildsPaused() {
   const r = await db("radix_settings?select=value&key=eq.builds_paused");
   if (!r.ok) return true; // fail closed: if the stop flag cannot be read, do not start a build
@@ -286,6 +288,7 @@ Deno.serve(async (req) => {
           clean.push({ lead_id: id, place, day, deal, at: Math.round(at), device });
         }
         const exist = await leadsExist([...new Set(clean.map((m) => m.lead_id))]);
+        ROSTER.forEach((id) => exist.add(id));
         const real = clean.filter((m) => exist.has(m.lead_id));
         clean.filter((m) => !exist.has(m.lead_id)).forEach((m) => bad.push({ lead_id: m.lead_id, why: "unknown lead" }));
         let taken: any[] = [];
@@ -448,6 +451,30 @@ Deno.serve(async (req) => {
         const r = await db("rpc/taste_set_reference", { method: "POST", body: JSON.stringify({ p_id: ref, p_on: a.on }) });
         await event("app.reference_pick", null, { device, ref, on: a.on, ok: r.ok });
         return r.ok ? J({ ok: true }) : J({ error: "the reference switch did not answer" }, 502);
+      }
+      case "deliver_link": {   // one private link per business and version, so the tracker knows it was them who opened it
+        const id = String(a.lead_id || "");
+        if (!ID.test(id)) return J({ error: "bad lead_id" }, 400);
+        if (limited(ip + ":dl", 60)) return J({ error: "slow down" }, 429);
+        const want: string[] = (Array.isArray(a.sites) ? a.sites : []).map(String).filter((x: string) => ID.test(x)).slice(0, 2);
+        if (!want.length) return J({ error: "no sites" }, 400);
+        const sr = await db(`radix_sites?select=site_id&lead_id=eq.${encodeURIComponent(id)}&site_id=${inList(want)}`);      // only sites built for this business
+        if (!sr.ok) return J({ error: "could not read the site" }, 502);
+        const links: Record<string, { tag: string; link: string }> = {};
+        for (const { site_id: site } of sr.body as { site_id: string }[]) {
+          const had = await db(`radix_recipients?select=tag&site_id=eq.${encodeURIComponent(site)}&lead_id=eq.${encodeURIComponent(id)}&channel=eq.app&limit=1`);
+          let tag = had.ok && had.body[0]?.tag;
+          if (!tag && a.sent !== true) {
+            const mk = await db("rpc/radix_make_link", { method: "POST", body: JSON.stringify({ p_site: site, p_lead: id, p_role: "owner", p_channel: "app", p_name: a.name ? String(a.name).slice(0, 80) : null }) });
+            if (!mk.ok || !mk.body?.[0]?.tag) return J({ error: "could not make the link", status: mk.status }, 502);
+            tag = mk.body[0].tag;
+          }
+          if (!tag) continue;
+          if (a.sent === true) await db(`radix_recipients?tag=eq.${encodeURIComponent(tag)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ sent_at: new Date().toISOString() }) });
+          links[site] = { tag, link: `https://radix-sites.vercel.app/${site}?r=${tag}` };
+        }
+        await event("app.deliver_link", id, { device, sites: Object.keys(links), sent: a.sent === true });
+        return J({ ok: true, links });
       }
       case "lead_media": {
         const id = String(a.lead_id || "");
